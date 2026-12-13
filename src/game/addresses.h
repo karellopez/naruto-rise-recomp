@@ -122,6 +122,29 @@
 #define AI_OPTION_SET sub_88061C20   // fn_Option_SetValue (r3 store, r4 int* changed, r5 index, r6 value): clamps, applies
 #define AI_OPTIONS_SAVE sub_88062B30 // save to the profile (r3 store, r4 int* ok)
 #define AI_OPTION_APPLY sub_88061FB0 // fn_Option_Apply (r3 store, r4 index): applies the stored value
+// The same procedures in the revisions of AI2C.dll that the character DLC packs bring (AI2C@1.dll of
+// Shikamaru, AI2C@2.dll of Jiraiya & Sarutobi, AI2C@3.dll of Choji & Temari; the game loads the newest
+// one installed instead of AI2C.dll). Found by their code: the same instructions as AI2C.dll's (the
+// Options track of @2 and @3 only orders two pairs differently and has a larger frame), the same
+// variable offsets. ROAN_AI2C_REVISION_<n> is defined when revision n is recompiled in.
+#define AI1_OPTIONS_TRACK sub_8810B378_ai2c1
+#define AI1_OPTIONS_LOAD sub_88062988_ai2c1
+#define AI1_OPTION_GET sub_880644B8_ai2c1
+#define AI1_OPTION_SET sub_88061BD8_ai2c1
+#define AI1_OPTIONS_SAVE sub_88062AE8_ai2c1
+#define AI1_OPTION_APPLY sub_88061F68_ai2c1
+#define AI2_OPTIONS_TRACK sub_8810B490_ai2c2
+#define AI2_OPTIONS_LOAD sub_88062A28_ai2c2
+#define AI2_OPTION_GET sub_88064558_ai2c2
+#define AI2_OPTION_SET sub_88061C78_ai2c2
+#define AI2_OPTIONS_SAVE sub_88062B88_ai2c2
+#define AI2_OPTION_APPLY sub_88062008_ai2c2
+#define AI3_OPTIONS_TRACK sub_8810B490_ai2c3
+#define AI3_OPTIONS_LOAD sub_88062A28_ai2c3
+#define AI3_OPTION_GET sub_88064558_ai2c3
+#define AI3_OPTION_SET sub_88061C78_ai2c3
+#define AI3_OPTIONS_SAVE sub_88062B88_ai2c3
+#define AI3_OPTION_APPLY sub_88062008_ai2c3
 
 namespace game::jade
 {
@@ -463,6 +486,20 @@ namespace game::ai
     // The native table's slot of the native the Options track calls with 1 before it shows the
     // Japanese voices' row (non-zero: offered); its result and g_200 decide the ninth row.
     constexpr uint32_t kJapaneseVoicesNative = 0x883B3304;
+
+    // The two slots above in each revision of AI2C.dll (index 0: AI2C.dll, n: AI2C@n.dll), whose data
+    // lies elsewhere; found through the code that uses them.
+    struct RevisionSlots
+    {
+        uint32_t currentObject;
+        uint32_t japaneseVoicesNative;
+    };
+    constexpr RevisionSlots kRevisionSlots[] = {
+        { kCurrentObject, kJapaneseVoicesNative },
+        { 0x883B2158, 0x883B3344 },
+        { 0x883C21B8, 0x883C33A4 },
+        { 0x883C21C8, 0x883C33B4 },
+    };
 
     // The menu model's variables.
     namespace menu

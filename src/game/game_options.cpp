@@ -25,6 +25,22 @@ PPC_EXTERN_FUNC(AI_OPTION_GET);
 PPC_EXTERN_FUNC(AI_OPTION_SET);
 PPC_EXTERN_FUNC(AI_OPTIONS_SAVE);
 PPC_EXTERN_FUNC(AI_OPTION_APPLY);
+// The same procedures in the revisions of AI2C.dll of the DLC packs (addresses.h).
+#define DECLARE_REVISION(n)                \
+    DECLARE_ORIGINAL(AI##n##_OPTIONS_LOAD); \
+    PPC_EXTERN_FUNC(AI##n##_OPTION_GET);    \
+    PPC_EXTERN_FUNC(AI##n##_OPTION_SET);    \
+    PPC_EXTERN_FUNC(AI##n##_OPTIONS_SAVE);  \
+    PPC_EXTERN_FUNC(AI##n##_OPTION_APPLY)
+#ifdef ROAN_AI2C_REVISION_1
+DECLARE_REVISION(1);
+#endif
+#ifdef ROAN_AI2C_REVISION_2
+DECLARE_REVISION(2);
+#endif
+#ifdef ROAN_AI2C_REVISION_3
+DECLARE_REVISION(3);
+#endif
 
 namespace game::options
 {
@@ -38,8 +54,40 @@ namespace game::options
         // section 7): a vibration set while paused is applied again this many steps after the resume.
         constexpr int kResumeSteps = 3;
 
-        // The store's instance, as the game passes it to its load (thread of the AI scripts).
+        // The option store's procedures in each revision of AI2C.dll (0: AI2C.dll, n: AI2C@n.dll of a
+        // DLC pack); null for a revision not recompiled in.
+        struct StoreProcedures
+        {
+            PPCFunc* get;
+            PPCFunc* set;
+            PPCFunc* save;
+            PPCFunc* apply;
+        };
+#define REVISION_PROCEDURES(n) { AI##n##_OPTION_GET, AI##n##_OPTION_SET, AI##n##_OPTIONS_SAVE, AI##n##_OPTION_APPLY }
+        const StoreProcedures kProcedures[] = {
+            { AI_OPTION_GET, AI_OPTION_SET, AI_OPTIONS_SAVE, AI_OPTION_APPLY },
+#ifdef ROAN_AI2C_REVISION_1
+            REVISION_PROCEDURES(1),
+#else
+            {},
+#endif
+#ifdef ROAN_AI2C_REVISION_2
+            REVISION_PROCEDURES(2),
+#else
+            {},
+#endif
+#ifdef ROAN_AI2C_REVISION_3
+            REVISION_PROCEDURES(3),
+#else
+            {},
+#endif
+        };
+#undef REVISION_PROCEDURES
+
+        // The store's instance, as the game passes it to its load (thread of the AI scripts), and the
+        // revision of AI2C.dll whose load it was.
         std::atomic<uint32_t> g_store{ 0 };
+        std::atomic<int> g_revision{ 0 };
         std::atomic<bool> g_loaded{ false };
         std::array<std::atomic<int32_t>, kShown> g_values{};
         // Per option, the writes queued and not yet made: a publish leaves those values alone.
@@ -144,6 +192,8 @@ namespace game::options
         uint32_t store = g_store.load(std::memory_order_acquire);
         if (store == 0 || !g_loaded.load(std::memory_order_acquire))
             return;
+        const int revision = g_revision.load(std::memory_order_acquire);
+        const StoreProcedures& procedures = kProcedures[revision];
         std::vector<std::pair<int, int32_t>> queue;
         {
             std::lock_guard lock(g_queueMutex);
@@ -166,7 +216,7 @@ namespace game::options
             call.r4.u64 = scratch;
             call.r5.u64 = uint32_t(index);
             call.r6.u64 = uint32_t(value);
-            AI_OPTION_SET(call, base);
+            procedures.set(call, base);
             g_pending[index].fetch_sub(1, std::memory_order_acq_rel);
         }
         // fn_Option_Apply (store, index): the value as it is, applied again.
@@ -179,7 +229,7 @@ namespace game::options
             }
             call.r3.u64 = store;
             call.r4.u64 = uint32_t(it->first);
-            AI_OPTION_APPLY(call, base);
+            procedures.apply(call, base);
             it = g_applyLater.erase(it);
         }
         if (save)
@@ -187,7 +237,7 @@ namespace game::options
             call.r3.u64 = store;
             call.r4.u64 = scratch;
             mem::Store32(scratch, 0);
-            AI_OPTIONS_SAVE(call, base);
+            procedures.save(call, base);
             uint32_t ok = mem::Load32(scratch);
             Log("game options: %s", ok != 0 ? "saved to the profile" : "not saved (the profile is not ready)");
             g_saves.fetch_add(1, std::memory_order_acq_rel);
@@ -201,18 +251,30 @@ namespace game::options
                 call.r3.u64 = store;
                 call.r4.u64 = scratch;
                 call.r5.u64 = uint32_t(index);
-                AI_OPTION_GET(call, base);
+                procedures.get(call, base);
                 if (g_pending[index].load(std::memory_order_acquire) == 0)
                     g_values[index].store(int32_t(mem::Load32(scratch)), std::memory_order_relaxed);
             }
             // What the Options track asks once before it shows the Japanese voices' row.
             if (g_askJapanese.exchange(false, std::memory_order_acq_rel))
-                if (PPCFunc* offered = FindGuestFunction(mem::Load32(ai::kJapaneseVoicesNative)))
+            {
+                uint32_t native = mem::Load32(ai::kRevisionSlots[revision].japaneseVoicesNative);
+                if (PPCFunc* offered = FindGuestFunction(native))
                 {
                     call.r3.u64 = 1;
                     offered(call, base);
                     g_japaneseOffered.store(call.r3.u32 != 0, std::memory_order_relaxed);
                 }
+                static bool logged = false;
+                if (!logged)
+                {
+                    logged = true;
+                    Log("game options: Japanese voices %s, set to %s (native %08X, AI2C revision %d)",
+                        g_japaneseOffered.load(std::memory_order_relaxed) ? "offered" : "not offered",
+                        g_values[kJapaneseVoices].load(std::memory_order_relaxed) != 0 ? "yes" : "no", native,
+                        revision);
+                }
+            }
             g_published.store(true, std::memory_order_release);
         }
     }
@@ -221,12 +283,25 @@ namespace game::options
 using namespace game;
 
 // The store's load (the Press Start track, and again on a profile change): its instance is recorded,
-// and its values are the game's from then on.
-PPC_FUNC(AI_OPTIONS_LOAD)
+// and its values are the game's from then on. original is the load of the AI2C.dll that runs
+// (revision: 0, or n for AI2C@n.dll).
+static void OptionsLoad(PPCContext& ctx, uint8_t* base, PPCFunc* original, int revision)
 {
     uint32_t store = ctx.r3.u32;
-    ORIGINAL(AI_OPTIONS_LOAD)(ctx, base);
+    original(ctx, base);
+    options::g_revision.store(revision, std::memory_order_release);
     options::g_store.store(store, std::memory_order_release);
     if (!options::g_loaded.exchange(true, std::memory_order_acq_rel))
-        Log("game options: the store is loaded (%08X)", store);
+        Log("game options: the store is loaded (%08X, AI2C revision %d)", store, revision);
 }
+
+PPC_FUNC(AI_OPTIONS_LOAD) { OptionsLoad(ctx, base, ORIGINAL(AI_OPTIONS_LOAD), 0); }
+#ifdef ROAN_AI2C_REVISION_1
+PPC_FUNC(AI1_OPTIONS_LOAD) { OptionsLoad(ctx, base, ORIGINAL(AI1_OPTIONS_LOAD), 1); }
+#endif
+#ifdef ROAN_AI2C_REVISION_2
+PPC_FUNC(AI2_OPTIONS_LOAD) { OptionsLoad(ctx, base, ORIGINAL(AI2_OPTIONS_LOAD), 2); }
+#endif
+#ifdef ROAN_AI2C_REVISION_3
+PPC_FUNC(AI3_OPTIONS_LOAD) { OptionsLoad(ctx, base, ORIGINAL(AI3_OPTIONS_LOAD), 3); }
+#endif

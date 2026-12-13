@@ -22,6 +22,15 @@
 #include <cstring>
 
 DECLARE_ORIGINAL(AI_OPTIONS_TRACK);
+#ifdef ROAN_AI2C_REVISION_1
+DECLARE_ORIGINAL(AI1_OPTIONS_TRACK);
+#endif
+#ifdef ROAN_AI2C_REVISION_2
+DECLARE_ORIGINAL(AI2_OPTIONS_TRACK);
+#endif
+#ifdef ROAN_AI2C_REVISION_3
+DECLARE_ORIGINAL(AI3_OPTIONS_TRACK);
+#endif
 DECLARE_ORIGINAL(AI_BUTTON_JUST_PRESSED);
 DECLARE_ORIGINAL(AI_EXCLUSIVE_CONTENT);
 DECLARE_ORIGINAL(AI_MNU_VAR_SET_TEXT);
@@ -60,9 +69,10 @@ namespace game::menu
         // While the track runs its way out: IO_ButtonJustPressed(0, 0) answers true.
         thread_local bool t_forceAccept = false;
 
-        uint32_t ModelVariables()
+        // revision: the AI2C.dll that runs (0, or n for AI2C@n.dll of a DLC pack).
+        uint32_t ModelVariables(int revision)
         {
-            uint32_t object = mem::Load32(mem::Load32(ai::kCurrentObject));
+            uint32_t object = mem::Load32(mem::Load32(ai::kRevisionSlots[revision].currentObject));
             return mem::Load32(object + ai::kVariables);
         }
 
@@ -170,15 +180,16 @@ using namespace game;
 using namespace game::menu;
 
 // The Options track (fct_9E002BAB), every tick of state 27. The game's own code creates the screen
-// (while g_2908 is 1) and later leaves it; in between the port menu stands in for it.
-PPC_FUNC(AI_OPTIONS_TRACK)
+// (while g_2908 is 1) and later leaves it; in between the port menu stands in for it. original is the
+// track of the AI2C.dll that runs (revision: 0, or n for AI2C@n.dll).
+static void OptionsTrack(PPCContext& ctx, uint8_t* base, PPCFunc* original, int revision)
 {
     if (!g_installed.load(std::memory_order_acquire))
     {
-        ORIGINAL(AI_OPTIONS_TRACK)(ctx, base);
+        original(ctx, base);
         return;
     }
-    uint32_t variables = ModelVariables();
+    uint32_t variables = ModelVariables(revision);
     g_menuVariables.store(variables, std::memory_order_release);
     // A state's first ticks: the screen's creation, or the track run as the outro of the screen that
     // follows it (from that screen's own first ticks).
@@ -186,7 +197,7 @@ PPC_FUNC(AI_OPTIONS_TRACK)
     {
         g_optionsPhase = OptionsPhase::Game;
         g_optionsClosed = false;
-        ORIGINAL(AI_OPTIONS_TRACK)(ctx, base);
+        original(ctx, base);
         return;
     }
     switch (g_optionsPhase)
@@ -195,6 +206,8 @@ PPC_FUNC(AI_OPTIONS_TRACK)
         // The screen exists: the port menu covers it. Its movie stays behind, reading nothing.
         g_optionsPhase = OptionsPhase::Open;
         g_fromMainMenu.store(mem::Load32(variables + ai::menu::kFromMainMenu) == 1, std::memory_order_release);
+        Log("menu: Options entered from the %s (AI2C revision %d)",
+            g_fromMainMenu.load(std::memory_order_relaxed) ? "main menu" : "story pause", revision);
         ui::RequestOpen(kMenuDocument, ui::Entry::Options);
         ctx.r3.u64 = ai::menu::kTrackIdle;
         return;
@@ -214,7 +227,7 @@ PPC_FUNC(AI_OPTIONS_TRACK)
         if (++g_leavingTicks == 2)
             Log("menu: warning: the Options track did not leave on its first forced A");
         t_forceAccept = true;
-        ORIGINAL(AI_OPTIONS_TRACK)(ctx, base);
+        original(ctx, base);
         t_forceAccept = false;
         // The way out changes the state, which sets g_2908 for the next screen.
         if (mem::Load32(variables + ai::menu::kStateEntering) == 1)
@@ -222,6 +235,17 @@ PPC_FUNC(AI_OPTIONS_TRACK)
         return;
     }
 }
+
+PPC_FUNC(AI_OPTIONS_TRACK) { OptionsTrack(ctx, base, ORIGINAL(AI_OPTIONS_TRACK), 0); }
+#ifdef ROAN_AI2C_REVISION_1
+PPC_FUNC(AI1_OPTIONS_TRACK) { OptionsTrack(ctx, base, ORIGINAL(AI1_OPTIONS_TRACK), 1); }
+#endif
+#ifdef ROAN_AI2C_REVISION_2
+PPC_FUNC(AI2_OPTIONS_TRACK) { OptionsTrack(ctx, base, ORIGINAL(AI2_OPTIONS_TRACK), 2); }
+#endif
+#ifdef ROAN_AI2C_REVISION_3
+PPC_FUNC(AI3_OPTIONS_TRACK) { OptionsTrack(ctx, base, ORIGINAL(AI3_OPTIONS_TRACK), 3); }
+#endif
 
 // IO_ButtonJustPressed: the Options track's way out sees A pressed on pad 0.
 PPC_FUNC(AI_BUTTON_JUST_PRESSED)
