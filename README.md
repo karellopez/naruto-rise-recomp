@@ -176,6 +176,59 @@ Vulkan validation layer) and `ROAN_TRACE=1` (kernel call tracing) are read from 
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 
+## DLC packs
+
+The character packs of the Xbox 360 marketplace (Shikamaru, Jiraiya & Sarutobi, Choji & Temari) and Japanese
+Voices work with your own copies of them. Nothing from the packs is in this repository: you supply the files,
+and the build translates what it needs from them. Linux scripts only for now (`recompile.ps1` does not
+translate the packs' files yet).
+
+**Build.** Before `./scripts/recompile.sh`, put in `game/`, next to the disc's files:
+
+- `ai2c1.dll`, `ai2c2.dll`, `ai2c3.dll`: copies of `AI2C@1.dll` (Shikamaru), `AI2C@2.dll` (Jiraiya & Sarutobi)
+  and `AI2C@3.dll` (Choji & Temari) from the packs. With character packs installed, the game loads the newest
+  of these revisions of `AI2C.dll` instead of the disc's. Each is translated on its own (`config/ai2c<n>.toml`)
+  and the runtime picks the one made from the very file the game loads (by its hash). A character pack whose
+  revision is not built in cannot run.
+- The packs' shader databases (`xeshader_DLC<n>.sdb`). Every `game/xeshader*.sdb` goes into the shader cache.
+- Optionally, more shader databases with shaders captured at run time (below).
+
+Then run `./scripts/recompile.sh` and `./scripts/build.sh`; do the same after adding or removing any of these
+files. Without them the build is the disc's game alone.
+
+**Install.** The packs go extracted into the user folder, beside the executable:
+
+```text
+data/user/content/0000000000000000/00000002/<file name>/         the pack's files
+data/user/content/0000000000000000/00000002/<file name>.header   its display name, then optionally its license
+```
+
+`<file name>` is the pack's content file name (up to 42 printable characters; the console's names are the
+42-character content hashes). The `.header` holds the display name as 128 big-endian UTF-16 units (256 bytes,
+zero-padded), optionally followed by the package's license mask (4 bytes, big-endian, the license bits of its
+STFS header). Extracting an STFS package needs an STFS tool. The legacy build extracts the packs into its own
+data folder, and `tools/legacy/legacy-dlc-to-main.py <legacy data folder> data/user` copies them from there
+into this layout, with their names and license masks. Packs are opened read-only.
+
+**License.** The game gets the mask the `.header` records, or every bit when it records none. Packs bought on a
+console record only bit 0, which the game reads as a trial: each DLC character or stage can be used 3 times
+per profile and is then greyed out (the purchase license does not travel with a package).
+`game.dlc_full_license = true` in `settings.toml` (or `ROAN_DLC_FULL_LICENSE=1` for one run) reports every
+installed pack as fully licensed. It is off by default. The log shows each pack opened and its license
+(`content: pack "..." opened as ... (license ..., ...)`).
+
+**Shaders made at run time.** Some shaders of the DLC characters and stages are in no shader database, neither
+the disc's nor the packs' (most likely they are stored precompiled inside the packs' compressed data). Their
+draws are skipped, with `gpu: shader <hash> is not in the shader cache; its draws are skipped` in the log. This
+runtime cannot capture them yet. A legacy build with the shader dump (`NARUTORISE_SHADER_DUMP_ALL=1`, or its dump
+of unidentified shaders to `logs/shader-dumps`) saves them as whole shader-database containers: joined into one
+more `game/xeshader_<name>.sdb`, they go into the shader cache like the packs' own. With the packs above, 45 such
+shaders turned up in testing: 42 in the DLC stages and the DLC characters' moves and ultimates, and 3 in the
+crater at the end of Choji's Human Boulder.
+
+**Not supported.** The main menu's Exclusive Content entry starts `LinkApp.xex`, a separate program on the disc
+that no port translates (issue #110); this runtime shows QUIT GAME there instead.
+
 ## Status
 
 The game boots, plays its videos, and runs its menus, the open world and fights on Direct3D 12 and Vulkan on
