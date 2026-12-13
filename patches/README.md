@@ -175,6 +175,19 @@ link or count register is now unconditional only when BO ignores both the condit
 After the patch, the two movies before the title (`Ubisoft.BIK`, `LOGO_CORPO_EMEA.BIK`) decode identical to
 ffmpeg in every frame the game shows.
 
+### 0008: revisions of a module: function names and the image hash
+
+The character DLC packs bring their own revisions of `AI2C.dll` (`AI2C@1.dll` to `AI2C@3.dll`), which the
+game loads instead of the disc's when the packs are installed. Each revision has its own code layout but the
+same load address, so they are translated separately (`config/ai2c<n>.toml`) and linked next to `AI2C.dll`.
+
+- **`suffix_function_names`.** `module_name` suffixed the helpers and the mapping table only; the functions
+  kept `sub_<address>`, which collide between revisions of one DLL. With `suffix_function_names = true` the
+  function names get the module's suffix too (`sub_<address>_ai2c1`). Without the key the output is unchanged.
+- **`PPC_IMAGE_HASH`.** `ppc_config.h` now also defines the XXH3-64 of the loaded image the code was made
+  from, so the runtime can tell which recompiled module belongs to the file the game loads: the revisions
+  share the file name pattern, the load address and nearly the size.
+
 ### Not covered by the patches
 
 These are configuration items, in `config/<module>.toml` and `config/<module>_switch_tables.toml`:

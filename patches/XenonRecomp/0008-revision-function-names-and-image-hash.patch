@@ -1,0 +1,86 @@
+diff --git a/XenonRecomp/recompiler.cpp b/XenonRecomp/recompiler.cpp
+index 709d9d3..fb185a5 100644
+--- a/XenonRecomp/recompiler.cpp
++++ b/XenonRecomp/recompiler.cpp
+@@ -216,7 +216,7 @@ void Recompiler::Analyse()
+     for (auto& [address, size] : config.functions)
+     {
+         functions.emplace_back(address, size);
+-        image.symbols.emplace(fmt::format("sub_{:X}", address), address, size, Symbol_Function);
++        image.symbols.emplace(fmt::format("sub_{:X}{}", address, config.functionSuffix), address, size, Symbol_Function);
+     }
+ 
+     auto& pdata = *image.Find(".pdata");
+@@ -234,7 +234,7 @@ void Recompiler::Analyse()
+             f.base = fn.BeginAddress;
+             f.size = fn.FunctionLength * 4;
+ 
+-            image.symbols.emplace(fmt::format("sub_{:X}", f.base), f.base, f.size, Symbol_Function);
++            image.symbols.emplace(fmt::format("sub_{:X}{}", f.base, config.functionSuffix), f.base, f.size, Symbol_Function);
+         }
+     }
+ 
+@@ -303,7 +303,7 @@ void Recompiler::Analyse()
+                 {
+                     auto data = section.data + address - section.base;
+                     auto& fn = functions.emplace_back(Function::Analyze(data, section.base + section.size - address, address, &hints));
+-                    image.symbols.emplace(fmt::format("sub_{:X}", fn.base), fn.base, fn.size, Symbol_Function);
++                    image.symbols.emplace(fmt::format("sub_{:X}{}", fn.base, config.functionSuffix), fn.base, fn.size, Symbol_Function);
+                 }
+             }
+             data += 4;
+@@ -332,7 +332,7 @@ void Recompiler::Analyse()
+             else
+             {
+                 auto& fn = functions.emplace_back(Function::Analyze(data, dataEnd - data, base, &hints));
+-                image.symbols.emplace(fmt::format("sub_{:X}", fn.base), fn.base, fn.size, Symbol_Function);
++                image.symbols.emplace(fmt::format("sub_{:X}{}", fn.base, config.functionSuffix), fn.base, fn.size, Symbol_Function);
+ 
+                 base += fn.size;
+                 data += fn.size;
+@@ -2603,7 +2603,7 @@ bool Recompiler::Recompile(const Function& fn)
+     }
+     else
+     {
+-        name = fmt::format("sub_{}", fn.base);
++        name = fmt::format("sub_{}{}", fn.base, config.functionSuffix);
+     }
+ 
+ #ifdef XENON_RECOMP_USE_ALIAS
+@@ -2747,6 +2747,9 @@ void Recompiler::Recompile(const std::filesystem::path& headerFilePath)
+ 
+         println("#define PPC_IMAGE_BASE 0x{:X}ull", image.base);
+         println("#define PPC_IMAGE_SIZE 0x{:X}ull", image.size);
++        // XXH3-64 of the loaded image, so a runtime can tell the image this code was made from from
++        // another one with the same name, base and size (revisions of a DLL).
++        println("#define PPC_IMAGE_HASH 0x{:X}ull", XXH3_64bits(image.data.get(), image.size));
+         
+         // Extract the address of the minimum code segment to store the function table at.
+         size_t codeMin = ~0;
+diff --git a/XenonRecomp/recompiler_config.cpp b/XenonRecomp/recompiler_config.cpp
+index 7bd3306..996f329 100644
+--- a/XenonRecomp/recompiler_config.cpp
++++ b/XenonRecomp/recompiler_config.cpp
+@@ -53,6 +53,10 @@ void RecompilerConfig::Load(const std::string_view& configFilePath)
+         moduleName = main["module_name"].value_or<std::string>("");
+         if (!moduleName.empty())
+             symbolSuffix = "_" + moduleName;
++        // Revisions of one DLL share its load address, so their sub_<address> names collide too when
++        // they are linked together; suffix_function_names suffixes them as well.
++        if (main["suffix_function_names"].value_or(false))
++            functionSuffix = symbolSuffix;
+ 
+         if (auto functionsArray = main["functions"].as_array())
+         {
+diff --git a/XenonRecomp/recompiler_config.h b/XenonRecomp/recompiler_config.h
+index abbd4bd..c0e714c 100644
+--- a/XenonRecomp/recompiler_config.h
++++ b/XenonRecomp/recompiler_config.h
+@@ -32,6 +32,7 @@ struct RecompilerConfig
+     std::string switchTableFilePath;
+     std::string moduleName;
+     std::string symbolSuffix;
++    std::string functionSuffix; // suffix_function_names: symbolSuffix on the sub_<address> names too
+     std::unordered_map<uint32_t, RecompilerSwitchTable> switchTables;
+     bool skipLr = false;
+     bool ctrAsLocalVariable = false;
