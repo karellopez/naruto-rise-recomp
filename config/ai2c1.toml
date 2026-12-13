@@ -1,0 +1,41 @@
+# Copyright (C) 2026 karellopez
+# SPDX-License-Identifier: GPL-3.0-only
+# Part of naruto-rise-recomp (https://github.com/jorjbarbosa/naruto-rise-recomp); see LICENSE.
+
+# XenonRecomp configuration for AI2C@1.dll: the revision of AI2C.dll that the Shikamaru pack
+# brings (the game loads the newest revision of the packs installed, instead of the disc's AI2C.dll).
+# Its code layout differs from AI2C.dll's, so it is translated on its own. Not part of the game's
+# disc: recompile.sh translates it only when game/ai2c1.dll exists (copied from the pack).
+# The addresses below were found as for config/ai2c.toml (only addresses, no code or data of the DLL).
+
+[main]
+file_path = "../game/ai2c1.dll"
+out_directory_path = "../build/ppc_ai2c1"
+switch_table_file_path = "../build/ai2c1_switch_tables.toml"
+
+# The register helpers, the function mapping table and, as every revision has the same load address,
+# the sub_<address> names too get the suffix, so the revisions link next to each other.
+module_name = "ai2c1"
+suffix_function_names = true
+
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+cr_as_local = true
+non_argument_as_local = true
+non_volatile_as_local = true
+
+# Register save/restore helpers, found by byte pattern (the same code as in AI2C.dll). Entry point 0x883A0CF8.
+restgprlr_14_address = 0x883A0920
+savegprlr_14_address = 0x883A08D0
+restfpr_14_address = 0x883A034C
+savefpr_14_address = 0x883A0300
+restvmx_14_address = 0
+savevmx_14_address = 0
+restvmx_64_address = 0
+savevmx_64_address = 0
+
+invalid_instructions = [
+    { data = 0x00000000, size = 4 },    # zero padding between functions
+    { data = 0x00485645, size = 0x34 }, # XEX export table at the end of .text (3 ordinals)
+]
