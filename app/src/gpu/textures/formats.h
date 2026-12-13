@@ -28,6 +28,7 @@ enum class TexelConversion : uint8_t {
   // Blocks of 4 x 4 texels decompressed into texels.
   kDXT1ToRGBA8,          // k_DXT1 when the base is not a multiple of 4.
   kDXT5ToRGBA8,          // k_DXT4_5, likewise.
+  kDXT3ToRGBA8,          // k_DXT2_3, likewise.
   kDXNToRG8,             // k_DXN, likewise.
   kCTX1ToRG8,            // k_CTX1 (always: the SDK has no host CTX1).
 };

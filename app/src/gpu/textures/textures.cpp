@@ -289,7 +289,7 @@ bool DecodeTexture(uint8_t* base, const std::array<uint32_t, 6>& d, uint32_t reg
     if (want_record) record += fmt::format(",\"resolved_header\":{},\"resolved_format\":{}", header, format);
     return true;
   }
-  // The host format of the SDK's table (formats.cpp), for the 13 formats the
+  // The host format of the SDK's table (formats.cpp), for the 14 formats the
   // game uses. The SDK's host swizzle (RRRR, RGGG, RGBB) acts under the fetch
   // swizzle. The endian swap goes by the element size as in the SDK
   // (ReadGuestLevel).

@@ -47,6 +47,7 @@ inline DXGI_FORMAT DxgiFormat(TextureFormat format) {
     case TextureFormat::kR8G8Unorm: return DXGI_FORMAT_R8G8_UNORM;
     case TextureFormat::kR8Unorm: return DXGI_FORMAT_R8_UNORM;
     case TextureFormat::kBC1Unorm: return DXGI_FORMAT_BC1_UNORM;
+    case TextureFormat::kBC2Unorm: return DXGI_FORMAT_BC2_UNORM;
     case TextureFormat::kBC3Unorm: return DXGI_FORMAT_BC3_UNORM;
     case TextureFormat::kBC5Unorm: return DXGI_FORMAT_BC5_UNORM;
     case TextureFormat::kB5G6R5Unorm: return DXGI_FORMAT_B5G6R5_UNORM;

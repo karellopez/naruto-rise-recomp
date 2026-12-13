@@ -21,6 +21,7 @@ inline VkFormat ImageFormat(TextureFormat format) {
     case TextureFormat::kR8G8Unorm: return VK_FORMAT_R8G8_UNORM;
     case TextureFormat::kR8Unorm: return VK_FORMAT_R8_UNORM;
     case TextureFormat::kBC1Unorm: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    case TextureFormat::kBC2Unorm: return VK_FORMAT_BC2_UNORM_BLOCK;
     case TextureFormat::kBC3Unorm: return VK_FORMAT_BC3_UNORM_BLOCK;
     case TextureFormat::kBC5Unorm: return VK_FORMAT_BC5_UNORM_BLOCK;
     case TextureFormat::kB5G6R5Unorm: return VK_FORMAT_R5G6B5_UNORM_PACK16;

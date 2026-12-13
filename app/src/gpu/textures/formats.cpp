@@ -21,7 +21,7 @@ uint32_t Log2Ceil(uint32_t v) { uint32_t n = 0; while ((1u << n) < v) ++n; retur
 
 namespace {
 // The rows of the SDK's host_formats_ covered here, by Xenos format number.
-// The 13 formats the game uses (formats.h); the plain 8/32/64/128 bpb load
+// The 14 formats the game uses (formats.h); the plain 8/32/64/128 bpb load
 // shaders (the guest bytes after the endian swap), k_5_6_5, the depth
 // conversions and the DXT decompressions of the SDK's load shaders. The depth
 // formats are R32_FLOAT on the host.
@@ -40,6 +40,7 @@ constexpr Row kRows[] = {
     {4, {TF::kB5G6R5Unorm, 1, 2, 2, RGBB, TC::kR5G6B5ToB5G6R5, false}},            // k_5_6_5
     {6, {TF::kR8G8B8A8Unorm, 1, 4, 4, RGBA, TC::kNone, false}},                    // k_8_8_8_8
     {18, {TF::kBC1Unorm, 4, 8, 8, RGBA, TC::kNone, false}},                        // k_DXT1
+    {19, {TF::kBC2Unorm, 4, 16, 16, RGBA, TC::kNone, false}},                      // k_DXT2_3 (DLC stages)
     {20, {TF::kBC3Unorm, 4, 16, 16, RGBA, TC::kNone, false}},                      // k_DXT4_5
     {22, {TF::kR32Float, 1, 4, 4, RRRR, TC::kDepthUnormToFloat, true}},            // k_24_8
     {23, {TF::kR32Float, 1, 4, 4, RRRR, TC::kDepthFloatToFloat, true}},            // k_24_8_FLOAT
@@ -54,6 +55,7 @@ constexpr Row kRows[] = {
 // dxgi_format_uncompressed and its decompressing load shader).
 constexpr Row kDecompressedRows[] = {
     {18, {TF::kR8G8B8A8Unorm, 4, 8, 4, RGBA, TC::kDXT1ToRGBA8, false}},   // k_DXT1
+    {19, {TF::kR8G8B8A8Unorm, 4, 16, 4, RGBA, TC::kDXT3ToRGBA8, false}},  // k_DXT2_3
     {20, {TF::kR8G8B8A8Unorm, 4, 16, 4, RGBA, TC::kDXT5ToRGBA8, false}},  // k_DXT4_5
     {49, {TF::kR8G8Unorm, 4, 16, 2, RGGG, TC::kDXNToRG8, false}},         // k_DXN
 };
@@ -171,6 +173,15 @@ void DecompressBlock(TexelConversion conversion, const uint8_t* block, uint8_t* 
       for (int i = 0; i < 16; ++i) texels[4 * i + 3] = alpha[i];
       break;
     }
+    case TexelConversion::kDXT3ToRGBA8: {
+      // 64 bits of explicit 4-bit alpha, then the color block (always 4 colors).
+      ColorBlock(block + 8, false, reinterpret_cast<uint8_t(*)[4]>(texels));
+      for (int i = 0; i < 16; ++i) {
+        const uint32_t a = (block[i / 2] >> (4 * (i & 1))) & 15;
+        texels[4 * i + 3] = uint8_t(a * 17);
+      }
+      break;
+    }
     case TexelConversion::kDXNToRG8: {
       uint8_t r[16], g[16];
       AlphaBlock(block, r);
@@ -195,7 +206,10 @@ void DecompressBlock(TexelConversion conversion, const uint8_t* block, uint8_t* 
   }
 }
 uint32_t TexelBytes(TexelConversion conversion) {
-  return conversion == TexelConversion::kDXT1ToRGBA8 || conversion == TexelConversion::kDXT5ToRGBA8 ? 4 : 2;
+  return conversion == TexelConversion::kDXT1ToRGBA8 || conversion == TexelConversion::kDXT5ToRGBA8 ||
+                 conversion == TexelConversion::kDXT3ToRGBA8
+             ? 4
+             : 2;
 }
 template <typename F>
 void Map16(std::vector<uint8_t>& texels, F f) {

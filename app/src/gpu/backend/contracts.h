@@ -89,6 +89,7 @@ enum class TextureFormat : uint32_t {
   kR8G8Unorm = 49,
   kR8Unorm = 61,
   kBC1Unorm = 71,
+  kBC2Unorm = 74,
   kBC3Unorm = 77,
   kBC5Unorm = 83,
   kB5G6R5Unorm = 85,
@@ -98,11 +99,11 @@ inline constexpr TextureFormat kTextureFormats[] = {
     TextureFormat::kR32G32B32A32Float, TextureFormat::kR16G16B16A16Float, TextureFormat::kR32G32Float,
     TextureFormat::kR8G8B8A8Unorm,     TextureFormat::kR32Float,          TextureFormat::kR8G8Unorm,
     TextureFormat::kR8Unorm,           TextureFormat::kBC1Unorm,          TextureFormat::kBC3Unorm,
-    TextureFormat::kBC5Unorm,          TextureFormat::kB5G6R5Unorm};
+    TextureFormat::kBC5Unorm,          TextureFormat::kB5G6R5Unorm,       TextureFormat::kBC2Unorm};
 // A format of 4 x 4 texel blocks.
 constexpr bool IsBlockCompressed(TextureFormat format) {
-  return format == TextureFormat::kBC1Unorm || format == TextureFormat::kBC3Unorm ||
-         format == TextureFormat::kBC5Unorm;
+  return format == TextureFormat::kBC1Unorm || format == TextureFormat::kBC2Unorm ||
+         format == TextureFormat::kBC3Unorm || format == TextureFormat::kBC5Unorm;
 }
 // The bytes of one texel, or of one 4 x 4 block of the block formats.
 constexpr uint32_t BlockBytes(TextureFormat format) {
@@ -116,6 +117,7 @@ constexpr uint32_t BlockBytes(TextureFormat format) {
     case TextureFormat::kR8G8Unorm:
     case TextureFormat::kB5G6R5Unorm: return 2;
     case TextureFormat::kR8Unorm: return 1;
+    case TextureFormat::kBC2Unorm:
     case TextureFormat::kBC3Unorm:
     case TextureFormat::kBC5Unorm: return 16;
     case TextureFormat::kUnknown: break;

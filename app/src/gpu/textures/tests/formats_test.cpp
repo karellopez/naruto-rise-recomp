@@ -7,7 +7,7 @@
 // LoadTextureDataFromResidentMemoryImpl, unscaled) on a WARP device, and through
 // ReadGuestLevel and ConvertTexels, the code ReadTextureLevels runs in the
 // product; the host texels must be equal byte for byte. Never enters a guest
-// function. The table must hold exactly the 13 formats the game uses
+// function. The table must hold exactly the 14 formats the game uses
 // (formats.h), checked first. Layouts (mip chains, the packed tail, linear
 // mips, cube faces) go through GetTextureLayout (layout.cpp) and
 // ReadGuestLevel, against the SDK's load procedure: each stored level and
@@ -407,7 +407,8 @@ int main(int argc, char** argv) {
   uint32_t cases = 0, failures = 0, formats = 0;
   // The table holds the formats the game uses, and only them.
   {
-    const uint32_t kept[] = {2, 4, 6, 18, 20, 22, 23, 32, 36, 37, 38, 49, 60}, kept_decompressed[] = {18, 20, 49};
+    const uint32_t kept[] = {2, 4, 6, 18, 19, 20, 22, 23, 32, 36, 37, 38, 49, 60},
+                   kept_decompressed[] = {18, 19, 20, 49};
     uint64_t want = 0, want_decompressed = 0, have = 0, have_decompressed = 0;
     for (uint32_t format : kept) want |= 1ull << format;
     for (uint32_t format : kept_decompressed) want_decompressed |= 1ull << format;
