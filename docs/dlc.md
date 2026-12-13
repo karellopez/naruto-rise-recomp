@@ -104,6 +104,20 @@ The native renderer's shader cache is translated at build time from `xeshader.sd
 
 Copy every `xeshader_DLC*.sdb` of your packs next to `xeshader.sdb` in the game folder (`NARUTORISE_GAME_DIR`) and build again. The build appends them after the game's database (identical files only once), so the game's own shaders keep their names. The file list is checked on every build, so adding or removing a file reconfigures the shader cache. Like `xeshader.sdb`, these files come from your own game data and are never committed.
 
+### 3.5. Shaders made at run time
+
+Some shaders of the DLC characters and stages are in no SDB, neither the disc's nor the packs'. They are most likely stored precompiled inside the packs' compressed `.bf` data, so the build cannot translate them. The native renderer skips their draws (`Native draw skipped: shader-not-identified` in the log) and saves each one, once per hash, as a whole SDB container (the literal constants and the code) to `logs/shader-dumps/shader-vs|ps-<hash>-full.bin` in the active data folder. `NARUTORISE_SHADER_DUMP_DIR` chooses another folder.
+
+To add them to your build, play the scenes that miss them, then join the dumps into one more DLC database and build again (3.4):
+
+```bash
+cat <active data folder>/logs/shader-dumps/shader-*-full.bin > game_root/xeshader_DLCextra.sdb
+```
+
+These dumps come from your game data: keep them out of the repository like the other SDBs.
+
+The dump keeps the first shader seen for each hash of the container. The game sometimes binds a second code variant under the same hash; `NARUTORISE_SHADER_DUMP_ALL=1` (a test switch) saves every shader a draw binds, identified or not, once per code variant, to `logs/shader-dumps/all/shader-vs|ps-<hash>-<code hash>.bin`. Pick the missing ones from there by the `hash` the skip lines name (the first hash of the file name).
+
 ## 4. Title Updates
 
 The application configures an update folder mounted as `update:\`. It searches in this order:

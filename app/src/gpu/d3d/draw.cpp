@@ -52,10 +52,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <array>
 #include <chrono>
 #include <atomic>
 #include <condition_variable>
+#include <bit>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -660,6 +662,62 @@ class QuadTakeTask final : public StageTask {
   std::shared_ptr<InlineBuild> build_;
   std::vector<uint8_t> vertices_;
 };
+// A bound shader as a whole SDB container (guest bytes): the virtual part, the
+// physical part before the code (the float literals of the definition table, at
+// the code offset of the shader record), then the code words read at the
+// shader's birth (before any fetch patch) when known. Once per file.
+static std::string DumpShaderContainer(uint8_t* base, const BoundShader& s, const std::string& file) {
+  std::error_code ec;
+  std::filesystem::create_directories(std::filesystem::path(file).parent_path(), ec);
+  std::vector<uint8_t> literals;
+  if (const uint32_t record = Get32(base, s.container + 24); record >= 36 && record + 8 <= s.virtual_size)
+    if (const uint32_t offset = Get32(base, s.container + record); offset && offset <= 0x1000 && offset <= s.code_physical) {
+      literals.resize(offset);
+      if (!ReadPhysical(base, s.code_physical - offset, offset, literals.data())) literals.clear();
+    }
+  std::vector<uint8_t> raw(s.code_size);
+  bool code_read = s.code.size() * 4 == s.code_size;
+  if (code_read)
+    for (size_t i = 0; i < s.code.size(); ++i) {
+      const uint32_t word = std::byteswap(s.code[i]);
+      std::memcpy(&raw[4 * i], &word, 4);
+    }
+  else
+    code_read = ReadPhysical(base, s.code_physical, s.code_size, raw.data());
+  if (std::FILE* existing = std::fopen(file.c_str(), "rb")) { std::fclose(existing); return std::string("\"exists\""); }
+  std::FILE* out = std::fopen(file.c_str(), "wb");
+  if (!out) return std::string("\"write-failed\"");
+  std::fwrite(base + s.container, 1, s.virtual_size, out);
+  if (!literals.empty()) std::fwrite(literals.data(), 1, literals.size(), out);
+  if (code_read) std::fwrite(raw.data(), 1, raw.size(), out);
+  std::fclose(out);
+  return std::string("\"written\"");
+}
+
+static bool DumpAllShaders() {
+  static const bool on = [] {
+    const char* value = std::getenv("NARUTORISE_SHADER_DUMP_ALL");
+    return value && value[0] == '1';
+  }();
+  return on;
+}
+
+static void DumpShaderOnce(uint8_t* base, const BoundShader& s, bool vertex) {
+  static std::mutex mutex;
+  static std::unordered_set<uint64_t> done[2];
+  {
+    std::lock_guard lock(mutex);
+    if (!done[vertex].insert(s.hash).second) return;
+  }
+  const char* dir = std::getenv("NARUTORISE_SHADER_DUMP_DIR");
+  if (!dir || !*dir) dir = std::getenv("REX_NATIVE_FRAME_DIR");
+  if (!dir || !*dir) return;
+  const std::string result = DumpShaderContainer(
+      base, s, fmt::format("{}/all/shader-{}-{:016x}-{:016x}.bin", dir, vertex ? "vs" : "ps", s.virtual_hash, s.hash));
+  REXLOG_INFO("[narutorise] shader dump-all: {} {:016x} hash {:016x} {}", vertex ? "vs" : "ps", s.virtual_hash, s.hash,
+              result);
+}
+
 // The title's part of the own draw: fills the capture and leaves in saved the
 // context before the original commit (the guards stop through it).
 void CaptureDraw(PPCContext& ctx, uint8_t* base, bool indexed, InlineBuild* quad, DrawCapture& c, PPCContext& saved);
@@ -919,6 +977,13 @@ void CaptureDraw(PPCContext& ctx, uint8_t* base, bool indexed, InlineBuild* quad
       c.ps_cached = IdentifyShader(c.ps(), false, c.ps_candidates, c.ps_diff);
     }
   }
+  // NARUTORISE_SHADER_DUMP_ALL=1 (test switch): every shader a draw binds, identified or
+  // not, goes once per cache hash to <dump dir>/all as a whole SDB container with its
+  // exact literals (shader-vs|ps-<virtual hash>-<hash>.bin).
+  if (DumpAllShaders()) {
+    if (vs_read) DumpShaderOnce(base, c.vs(), true);
+    if (ps_read && c.ps_object) DumpShaderOnce(base, c.ps(), false);
+  }
   // The vertex input of the pair (VS, declaration, strides), translated once.
   c.layout = FindOrBuildVertexLayout(saved, base, dev, c.vs_entry.get(), c.vs(), quad != nullptr, c.vs_cached,
                                      c.vs_candidates, c.vs_diff);
@@ -926,22 +991,15 @@ void CaptureDraw(PPCContext& ctx, uint8_t* base, bool indexed, InlineBuild* quad
   const auto shaders_record = MakeLazyRecord([&] { return ShadersRecord(c); });
   if (!c.layout->ok) guard(c.layout->reason, shaders_record + "," + c.layout->detail);
   if (!c.vs_cached || !c.ps_cached) {
-    // The container and the microcode of an unidentified shader go to
-    // REX_NATIVE_FRAME_DIR (shader-vs|ps-<virtual hash>.bin, container then
-    // code, guest bytes), once per hash, to be compared offline with the cache.
+    // The container of an unidentified shader goes to REX_NATIVE_FRAME_DIR
+    // (shader-vs|ps-<virtual hash>-full.bin, guest bytes), once per hash: the
+    // virtual part, then the physical part (the literal constants before the
+    // code, then the code), so the file is a whole SDB container.
     auto dump = [&](const BoundShader& s, bool vertex) {
       const char* dir = std::getenv("REX_NATIVE_FRAME_DIR");
+      if (!dir || !*dir) dir = std::getenv("NARUTORISE_SHADER_DUMP_DIR");
       if (!dir || !*dir) return std::string("null");
-      const std::string file = fmt::format("{}/shader-{}-{:016x}.bin", dir, vertex ? "vs" : "ps", s.virtual_hash);
-      std::vector<uint8_t> raw(s.code_size);
-      const bool code_read = ReadPhysical(base, s.code_physical, s.code_size, raw.data());
-      if (std::FILE* existing = std::fopen(file.c_str(), "rb")) { std::fclose(existing); return std::string("\"exists\""); }
-      std::FILE* out = std::fopen(file.c_str(), "wb");
-      if (!out) return std::string("\"write-failed\"");
-      std::fwrite(base + s.container, 1, s.virtual_size, out);
-      if (code_read) std::fwrite(raw.data(), 1, raw.size(), out);
-      std::fclose(out);
-      return std::string("\"written\"");
+      return DumpShaderContainer(base, s, fmt::format("{}/shader-{}-{:016x}-full.bin", dir, vertex ? "vs" : "ps", s.virtual_hash));
     };
     guard("shader-not-identified", shaders_record + fmt::format(
         ",\"vs_sizes\":[{},{}],\"ps_sizes\":[{},{}],\"vs_dump\":{},\"ps_dump\":{}", c.vs().virtual_size, c.vs().code_size,

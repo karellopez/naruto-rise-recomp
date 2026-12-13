@@ -320,6 +320,17 @@ class NarutoriseApp : public rex::ReXApp {
     if (const auto previous = narutorise::incident::Latest(true, true); !previous.empty())
       REXLOG_WARN("[narutorise] Previous session did not end normally: {}", narutorise::incident::Summary(previous));
     REXLOG_INFO("[narutorise] Data root: {}", rex::path_to_utf8(active.data_root));
+    // The container of a shader the native renderer cannot identify goes to
+    // logs/shader-dumps (once per hash, a few hundred bytes each), to be added to the
+    // build's shader cache (docs/dlc.md). REX_NATIVE_FRAME_DIR, when set, takes them instead.
+    if (!active.data_root.empty() && !std::getenv("NARUTORISE_SHADER_DUMP_DIR")) {
+      const std::string dumps = rex::path_to_utf8(active.data_root / "logs" / "shader-dumps");
+#ifdef _WIN32
+      _putenv_s("NARUTORISE_SHADER_DUMP_DIR", dumps.c_str());
+#else
+      setenv("NARUTORISE_SHADER_DUMP_DIR", dumps.c_str(), 0);
+#endif
+    }
     REXLOG_INFO("[narutorise] Active config: {}", rex::path_to_utf8(active.config_path));
     for (const auto& message : prepared_data_->diagnostics)
       REXLOG_INFO("[narutorise] {}", message);
