@@ -5,7 +5,8 @@ Usage: python -I build-shader-cache.py <xeshader.sdb> <XenosRecomp.exe> <shader_
        --compressor <shader-compress.exe>
        [--spirv-val <spirv-val.exe> --smolv-encode <smolv-encode.exe> --passes <app/src/gpu/backend>]
 
-Runs the chain of the shader cache on the SDB of the game: the containers
+Runs the chain of the shader cache on the SDB of the game (and on the SDBs of the
+character DLC packs, xeshader_DLC*.sdb next to it, appended after it): the containers
 (extract-sdb-containers.py), the translation of each one by the XenosRecomp fork of
 the repository and DXC (build-sdb-shader-cache.py), the lib_6_3 libraries of the
 spec constants (build-sdb-shader-libraries.py), the variants those libraries give with
@@ -28,6 +29,7 @@ SPIR-V of each shader are reused when their inputs did not change (shader_store.
 the packages are the same bytes either way.
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -78,6 +80,20 @@ def failures(report):
                                                     k.endswith(':ok:spec2') or k.endswith(':ok:spec8'))}
 
 
+# The character DLC packs bring their own SDB (xeshader_DLC<n>.sdb), loaded by the game
+# with the pack. Next to the game's SDB they are appended after it (the game's containers
+# keep their offsets, so their names), identical files once.
+dlc_sdbs, seen_sdb = [], set()
+for extra in sorted(sdb.parent.glob('xeshader_DLC*.sdb')):
+    digest = hashlib.sha256(extra.read_bytes()).hexdigest()
+    if digest not in seen_sdb:
+        seen_sdb.add(digest)
+        dlc_sdbs.append(extra)
+if dlc_sdbs:
+    merged = work / 'xeshader-with-dlc.sdb'
+    merged.write_bytes(sdb.read_bytes() + b''.join(e.read_bytes() for e in dlc_sdbs))
+    print(f'build-shader-cache: {sdb.name} + {", ".join(e.name for e in dlc_sdbs)}')
+    sdb = merged
 containers = work / 'containers'
 run('extract-sdb-containers.py', sdb, containers)
 run('build-sdb-shader-cache.py', containers / 'containers', work / 'per-shader', '--jobs', jobs,

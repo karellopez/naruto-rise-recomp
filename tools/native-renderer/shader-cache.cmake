@@ -138,6 +138,8 @@ function(narutorise_shader_cache target source)
       INSTALL_COMMAND ""
       BUILD_BYPRODUCTS "${recomp}")
 
+  # The SDBs of the character DLC packs, merged after the game's (build-shader-cache.py).
+  file(GLOB dlc_sdbs CONFIGURE_DEPENDS "${game}/xeshader_DLC*.sdb")
   set(scripts build-shader-cache.py extract-sdb-containers.py build-sdb-shader-cache.py
       build-sdb-shader-libraries.py build-sdb-shader-variants.py build-native-shader-index.py
       build-embedded-shader-cache.py shader_store.py build-sdb-shader-spirv.py spirv_module.py
@@ -148,7 +150,7 @@ function(narutorise_shader_cache target source)
       COMMAND ${NARUTORISE_DXC_ENV} "${Python3_EXECUTABLE}" -I "${tools}/build-shader-cache.py" "${game}/xeshader.sdb"
               "${recomp}" "${fork}/XenosRecomp/shader_common.h" "${NARUTORISE_DXC}" "${out}"
               "${NARUTORISE_SHADER_STORE}" --compressor "$<TARGET_FILE:${target}_shader_compress>" ${spirv}
-      DEPENDS "${game}/xeshader.sdb" "${recomp}" ${target}_xenosrecomp "${fork}/XenosRecomp/shader_common.h"
+      DEPENDS "${game}/xeshader.sdb" ${dlc_sdbs} "${recomp}" ${target}_xenosrecomp "${fork}/XenosRecomp/shader_common.h"
               ${scripts} ${spirv_encoder} ${pass_sources} ${target}_shader_compress
       COMMENT "Shader cache of the native renderer from ${game}/xeshader.sdb (XenosRecomp fork, DXC)"
       USES_TERMINAL

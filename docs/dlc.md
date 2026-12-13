@@ -92,6 +92,12 @@ Confirm that `narutorise_ai2c1.dll`, `narutorise_ai2c2.dll`, and `narutorise_ai2
 
 `patches/sdk/codegen-alt-version-dll-modules.patch` is part of this workflow. Avoid regenerating the project with `init --force`, which can remove the custom block. For a base-game-only build, see module selection in the [build guide](build-and-run.md).
 
+### 3.4. Shaders of the character packs
+
+The native renderer's shader cache is translated at build time from `xeshader.sdb`. Character packs bring their own shader database, `xeshader_DLC<n>.sdb`, among the pack's files; without it the native renderer skips the draws that use those shaders, so parts of the DLC characters and stages are missing.
+
+Copy every `xeshader_DLC*.sdb` of your packs next to `xeshader.sdb` in the game folder (`NARUTORISE_GAME_DIR`) and build again. The build appends them after the game's database (identical files only once), so the game's own shaders keep their names. The file list is checked on every build, so adding or removing a file reconfigures the shader cache. Like `xeshader.sdb`, these files come from your own game data and are never committed.
+
 ## 4. Title Updates
 
 The application configures an update folder mounted as `update:\`. It searches in this order:
