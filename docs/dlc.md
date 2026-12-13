@@ -119,6 +119,8 @@ Use **extracted** Title Update files. Mounting this folder does not mean executa
 
 Search logs for `Installing DLC package`, `DLC auto-install`, `ContentManager lists`, and `DLC install failed`. Successful engine loading also logs `Registering module: ai2c@N.dll` and a function count. If content appears installed but the game fails to load it, check the matching native DLL, the SDK version, and the input file used for code generation.
 
+The game's own content calls are logged too, a few per fight: `[narutorise] content enumerate` (the user, device and content type the game asks for), `content create` (each pack the game opens, with its root name, file name and the license mask returned) and `content close`. A draw the native renderer cannot run is logged as `Native draw skipped:` with the reason (for example `shader-not-identified`), the first 20 times per reason and then at the 100th, 1,000th, 10,000th and 100,000th time.
+
 Issue #7 was reproduced with Choji & Temari: an unsupported `AI2C@3.dll` caused `Execute(883AEF88): function not in function table`, followed by a fatal call to `0x88040000`. A build containing only the `@2` engine cannot run this pack. Setting `dlc_source_path = ""` stops new imports but does not disable installed DLCs; use an isolated user data directory when comparing character packs.
 
 ## 6. Startup regression test

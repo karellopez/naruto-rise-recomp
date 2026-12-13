@@ -70,6 +70,7 @@
 #include <vector>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
+#include <rex/logging.h>
 #include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/system/kernel_state.h>
@@ -540,6 +541,13 @@ struct DrawGuard {
           texture_binding_reuses.load(), c.lr, c.thread, c.primitive, c.index_count, c.n ? c.n : own_draws.load() + 1,
           DetailText(detail),
           census_skip ? fmt::format(",\"census\":{{\"occurrence\":{},\"swap\":{}}}", occurrence, c.bind_swap) : ""));
+    // The product keeps no journal: the first skips of each reason, then the 100th,
+    // 1000th..., go to the log (so a missing shader or format shows in a user's log).
+    if (census_skip && !host::Journaled() &&
+        ((occurrence && occurrence <= 20) || occurrence == 100 || occurrence == 1000 || occurrence == 10000 ||
+         occurrence == 100000))
+      REXLOG_WARN("[narutorise] Native draw skipped: {} (occurrence {}, lr {:#x}): {}", reason, occurrence, c.lr,
+                  DetailText(detail));
     if (census_skip) throw CensusSkip{};
     sink.Stop(fmt::format("{}-{}", c.name, reason), 86);
   }

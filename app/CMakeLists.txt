@@ -22,6 +22,7 @@ set(NARUTORISE_SOURCES
     src/ultrawide.cpp
     src/save_thumbnail.cpp
     src/dlc_refusal.cpp
+    src/dlc_trace.cpp
     src/engine_free.cpp
     src/title_thread.cpp
     src/input_replay.cpp
