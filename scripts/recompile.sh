@@ -17,7 +17,8 @@
 #      present, into build/ppc_ai2c<n>, with the switch tables XenonAnalyse finds
 #      (build/ai2c<n>_switch_tables.toml). Without them the build is the disc's game alone.
 #   4. Builds XenosRecomp into build/tools/XenosRecomp and translates every shader of
-#      game/xeshader.sdb to SPIR-V (DXIL is made only on Windows), written as
+#      game/xeshader.sdb (and of any other game/xeshader*.sdb: the DLC packs' shader databases) to
+#      SPIR-V (DXIL is made only on Windows), written as
 #      build/shaders/shader_cache.cpp. A shader that does not compile makes the script fail (its HLSL
 #      is left in build/shaders/*.failed). The log goes to build/recompile-shaders.log.
 #
@@ -111,6 +112,7 @@ done
 
 # 4. Shaders
 shader_db="$repo_root/game/xeshader.sdb"
+shader_input="$shader_db"
 xenos_submodule="$repo_root/tools/XenosRecomp"
 xenos_build="$repo_root/build/tools/XenosRecomp"
 shader_output="$repo_root/build/shaders"
@@ -125,7 +127,21 @@ cmake_build "$xenos_submodule" "$xenos_build" XenosRecomp
 
 { rm -rf "$shader_output" && mkdir -p "$shader_output"; } || fail "could not recreate $shader_output"
 
-"$xenos_build/XenosRecomp/XenosRecomp" "$shader_db" "$shader_cache" "$xenos_submodule/XenosRecomp/shader_common.h" >"$shader_log"
+# Other shader databases (the DLC packs' xeshader_DLC<n>.sdb, shaders kept from a run): XenosRecomp
+# scans a folder, so they are linked into one with the disc's.
+shader_dir="$repo_root/build/shader-input"
+rm -rf "$shader_dir"
+set -- "$repo_root"/game/xeshader*.sdb
+if [ "$#" -gt 1 ]; then
+    mkdir -p "$shader_dir" || fail "could not create $shader_dir"
+    for database in "$@"; do
+        ln -s "$database" "$shader_dir/$(basename "$database")" || fail "could not link $database"
+    done
+    shader_input="$shader_dir"
+    echo "shader databases: $(cd "$repo_root/game" && echo xeshader*.sdb)"
+fi
+
+"$xenos_build/XenosRecomp/XenosRecomp" "$shader_input" "$shader_cache" "$xenos_submodule/XenosRecomp/shader_common.h" >"$shader_log"
 status=$?
 grep -v '^Recompiling shaders' "$shader_log"
 [ "$status" -eq 0 ] || fail "XenosRecomp exited with code $status (see $shader_log)"
