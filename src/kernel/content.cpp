@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Part of naruto-rise-recomp (https://github.com/jorjbarbosa/naruto-rise-recomp); see LICENSE.
 
-// Content packages (saved games), the storage device that holds them and XAM enumerators.
+// Content packages (saved games, and the DLC packs installed as marketplace content), the storage
+// device that holds them and XAM enumerators.
 
 #include "kernel/kernel.h"
 #include "kernel/xam.h"
@@ -24,12 +25,19 @@ using namespace kernel;
 // <user>/content/<xuid>/<content type>/<file name>/, mounted under the root name the title gives
 // while the package is open. Beside the folder, <file name>.header holds the display name (the
 // 128 big-endian UTF-16 units of XCONTENT_DATA) and <file name>.thumbnail the thumbnail bytes.
+// Marketplace content (the DLC packs, already extracted) belongs to no profile, as on the console:
+// <user>/content/0000000000000000/00000002/<file name>/ with the same .header beside it. It is only
+// opened, never created or deleted. Its .header may hold, after the display name, the license mask of
+// the package (4 bytes, big-endian, the license bits of its STFS header); see PackLicense.
 namespace
 {
     constexpr uint32_t kDeviceId = 1;
     constexpr uint32_t kDeviceAny = 0; // XCONTENTDEVICE_ANY
     constexpr uint32_t kDeviceTypeHdd = 1;
     constexpr uint32_t kSavedGame = 1; // XCONTENTTYPE_SAVEDGAME
+    constexpr uint32_t kMarketplace = 2; // XCONTENTTYPE_MARKETPLACE
+    constexpr const char* kSharedContentOwner = "0000000000000000"; // the XUID of content for every user
+    constexpr uint32_t kFullLicense = 0xFFFFFFFF; // every license bit
 
     // XCONTENT_DATA: device id, content type, display name (WCHAR[128]) at +8, file name
     // (CHAR[42]) at +264, 308 bytes with padding.
@@ -60,7 +68,8 @@ namespace
     {
         char typeName[9];
         snprintf(typeName, sizeof(typeName), "%08X", type);
-        return UserDir() / "content" / ProfileFolder() / typeName;
+        return UserDir() / "content" / (type == kMarketplace ? std::string(kSharedContentOwner) : ProfileFolder()) /
+               typeName;
     }
 
     // Entries of a folder, without exceptions (a folder that cannot be read gives what was read).
@@ -121,6 +130,24 @@ namespace
         }
     };
 
+    // The license mask the game gets for an installed pack, and where it comes from (for the log).
+    // The packs' STFS headers carry license bits; the packs bought on the console carry only bit 0,
+    // which the game reads as a trial: it greys a DLC character or stage out after 3 uses per profile.
+    // A .header that records the mask (4 bytes after the display name) gives it; one that records none
+    // gives every bit, as the legacy branch writes for packs placed by hand.
+    uint32_t PackLicense(const Package& package, const char*& source)
+    {
+        std::ifstream header(package.Header(), std::ios::binary);
+        uint8_t mask[4];
+        if (header.seekg(kDisplayNameSize) && header.read(reinterpret_cast<char*>(mask), sizeof(mask)))
+        {
+            source = "recorded in its header";
+            return uint32_t(mask[0]) << 24 | uint32_t(mask[1]) << 16 | uint32_t(mask[2]) << 8 | mask[3];
+        }
+        source = "every bit: its header records none";
+        return kFullLicense;
+    }
+
     // A file name is one folder name: no separators, no device colon, no dot-only names.
     bool IsValidFileName(const std::string& name)
     {
@@ -139,7 +166,7 @@ namespace
         if (device != kDeviceId && device != kDeviceAny)
             return X_ERROR_DEVICE_NOT_CONNECTED;
         package.type = mem::Load32(data + 4);
-        if (package.type != kSavedGame)
+        if (package.type != kSavedGame && package.type != kMarketplace)
         {
             LOG_ONCE("unimplemented: content packages of type %X", package.type);
             return X_ERROR_FUNCTION_FAILED;
@@ -170,7 +197,9 @@ namespace
         Package package{ type, fileName, TypeDir(type) / fileName };
         std::ifstream header(package.Header(), std::ios::binary);
         header.read(reinterpret_cast<char*>(data.data() + kDisplayNameOffset), kDisplayNameSize);
-        memcpy(data.data() + kFileNameOffset, fileName.data(), std::min<size_t>(fileName.size(), kFileNameSize - 1));
+        // A name of the full 42 characters (the packs' content hashes) fills the field with no NUL, as on
+        // the console; the padding after it is zero.
+        memcpy(data.data() + kFileNameOffset, fileName.data(), std::min<size_t>(fileName.size(), kFileNameSize));
         return data;
     }
 
@@ -209,6 +238,28 @@ namespace
         bool exists = fs::is_directory(package.dir, fsError);
         uint32_t disposition = kOpenedExisting;
         bool clear = false;
+        // An installed pack is opened as it is; the game never makes one.
+        if (package.type == kMarketplace)
+        {
+            uint32_t mode = flags & kDispositionMask;
+            if (!exists)
+                return X_ERROR_FILE_NOT_FOUND;
+            if (mode != kOpenExisting && mode != kOpenAlways)
+            {
+                Log("content: pack \"%s\" refused: creation flags %X", package.fileName.c_str(), flags);
+                return X_ERROR_ACCESS_DENIED;
+            }
+            MountDevice(root, package.dir, true);
+            const char* source = "";
+            uint32_t license = PackLicense(package, source);
+            Log("content: pack \"%s\" opened as %s (license %08X, %s)", package.fileName.c_str(), root.c_str(),
+                license, source);
+            if (dispositionOut != 0)
+                mem::Store32(dispositionOut, kOpenedExisting);
+            if (licenseMaskOut != 0)
+                mem::Store32(licenseMaskOut, license);
+            return X_ERROR_SUCCESS;
+        }
         switch (flags & kDispositionMask)
         {
         case kCreateNew:
@@ -350,6 +401,8 @@ GUEST_FUNC(XamContentDelete)
     uint32_t overlapped = ctx.r5.u32;
     Package package;
     uint32_t result = IsSignedIn(ctx.r3.u32) ? LoadPackage(ctx.r4.u32, package) : X_ERROR_NO_SUCH_USER;
+    if (result == X_ERROR_SUCCESS && package.type == kMarketplace)
+        result = X_ERROR_ACCESS_DENIED; // installed packs are not the game's to delete
     if (result == X_ERROR_SUCCESS)
     {
         std::lock_guard lock(g_contentMutex);
@@ -407,6 +460,8 @@ GUEST_FUNC(XamContentSetThumbnail)
     uint32_t result = IsSignedIn(ctx.r3.u32) ? LoadPackage(ctx.r4.u32, package) : X_ERROR_NO_SUCH_USER;
     if (result == X_ERROR_SUCCESS && (thumbnail == 0 || size == 0))
         result = X_ERROR_INVALID_PARAMETER;
+    if (result == X_ERROR_SUCCESS && package.type == kMarketplace)
+        result = X_ERROR_ACCESS_DENIED;
     if (result == X_ERROR_SUCCESS)
     {
         std::lock_guard lock(g_contentMutex);
@@ -431,8 +486,9 @@ GUEST_FUNC(XamContentSetThumbnail)
 // ---- Enumeration ----
 
 // XamContentCreateEnumerator(user, device, contentType, flags, itemsPerCall, bufferSize*, handle*):
-// lists the saved games of the profile. Other content types (the game asks for marketplace content
-// of users 0-3 at boot) have no packages.
+// lists the saved games of the profile, or the installed packs (marketplace content, which the game
+// asks for users 0-3 at boot: the packs belong to every user, as the legacy branch lists them). Other
+// content types have no packages.
 GUEST_FUNC(XamContentCreateEnumerator)
 {
     uint32_t user = ctx.r3.u32;
@@ -460,16 +516,18 @@ GUEST_FUNC(XamContentCreateEnumerator)
 
     auto enumerator = std::make_shared<ContentEnumerator>();
     enumerator->perCall = perCall;
-    if (type == kSavedGame)
+    if (type == kSavedGame || type == kMarketplace)
     {
         std::lock_guard lock(g_contentMutex);
         std::error_code error;
         for (auto& entry : ListFolder(TypeDir(type)))
         {
             std::string name = PackageName(entry.path());
-            if (entry.is_directory(error) && name.size() < kFileNameSize && IsValidFileName(name))
+            if (entry.is_directory(error) && name.size() <= kFileNameSize && IsValidFileName(name))
                 enumerator->items.push_back(DescribePackage(type, name));
         }
+        if (type == kMarketplace)
+            Log("content: %zu installed pack(s) listed for user %u", enumerator->items.size(), user);
     }
     if (sizeOut != 0)
         mem::Store32(sizeOut, kContentDataSize * perCall);

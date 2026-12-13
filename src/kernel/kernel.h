@@ -238,11 +238,13 @@ namespace kernel
 
     // Content roots: while "name" is mounted, "name:\..." resolves into hostDir (writable). Names
     // are case-insensitive. Mount fails when the name is already mounted, Unmount when it is not.
-    // Thread-safe.
-    bool MountDevice(const std::string& name, const std::filesystem::path& hostDir);
+    // installedPack: an installed DLC pack, which the game keeps open for the whole session and never
+    // writes, so it does not count for ContentMounted. Thread-safe.
+    bool MountDevice(const std::string& name, const std::filesystem::path& hostDir, bool installedPack = false);
     bool UnmountDevice(const std::string& name);
     bool IsDeviceMounted(const std::string& name);
-    // Whether any content root is mounted: a package (a save) the game has open. Thread-safe.
+    // Whether any content root other than an installed pack is mounted: a package (a save) the game
+    // has open. Thread-safe.
     bool ContentMounted();
 
     // Called by the stubs of imports that are not implemented.

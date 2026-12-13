@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -32,6 +33,7 @@ namespace
 
     std::mutex g_mountMutex;
     std::unordered_map<std::string, fs::path> g_mounts; // lower-case device -> host folder
+    std::unordered_set<std::string> g_packMounts;        // of them, the installed DLC packs
 
     constexpr uint32_t kFileDirectoryFile = 0x01;       // NtCreateFile option
     constexpr uint32_t kFileAttributeDirectory = 0x10;  // FILE_ATTRIBUTE_DIRECTORY
@@ -359,16 +361,23 @@ namespace kernel
         return g_userDir;
     }
 
-    bool MountDevice(const std::string& name, const std::filesystem::path& hostDir)
+    bool MountDevice(const std::string& name, const std::filesystem::path& hostDir, bool installedPack)
     {
         std::lock_guard lock(g_mountMutex);
-        return g_mounts.emplace(Lower(name), hostDir).second;
+        if (!g_mounts.emplace(Lower(name), hostDir).second)
+            return false;
+        if (installedPack)
+            g_packMounts.insert(Lower(name));
+        return true;
     }
 
     bool UnmountDevice(const std::string& name)
     {
         std::lock_guard lock(g_mountMutex);
-        return g_mounts.erase(Lower(name)) != 0;
+        if (g_mounts.erase(Lower(name)) == 0)
+            return false;
+        g_packMounts.erase(Lower(name));
+        return true;
     }
 
     bool IsDeviceMounted(const std::string& name)
@@ -380,7 +389,7 @@ namespace kernel
     bool ContentMounted()
     {
         std::lock_guard lock(g_mountMutex);
-        return !g_mounts.empty();
+        return g_mounts.size() > g_packMounts.size();
     }
 }
 
