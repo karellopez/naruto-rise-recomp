@@ -12,6 +12,10 @@
 #   3. For each module (config/default.toml, config/ai2c.toml), recreates its output directory and
 #      runs XenonRecomp. The logs go to build/recompile-<module>.log. Any warning from XenonRecomp
 #      makes the script fail, so a config or recompiler regression does not go unnoticed.
+#      The revisions of AI2C.dll that the character DLC packs bring (game/ai2c1.dll to ai2c3.dll,
+#      copied from the packs' AI2C@1.dll to AI2C@3.dll; config/ai2c<n>.toml) are translated too when
+#      present, into build/ppc_ai2c<n>, with the switch tables XenonAnalyse finds
+#      (build/ai2c<n>_switch_tables.toml). Without them the build is the disc's game alone.
 #   4. Builds XenosRecomp into build/tools/XenosRecomp and translates every shader of
 #      game/xeshader.sdb to SPIR-V (DXIL is made only on Windows), written as
 #      build/shaders/shader_cache.cpp. A shader that does not compile makes the script fail (its HLSL
@@ -37,6 +41,16 @@ esac
 # repository root, matching the paths inside the config).
 modules='default:game/default.xex:config/default.toml:build/ppc
 ai2c:game/AI2C.dll:config/ai2c.toml:build/ppc_ai2c'
+# The DLC revisions of AI2C.dll, when their files are there (not part of the disc).
+dlc_modules=''
+for revision in 1 2 3; do
+    if [ -f "$repo_root/game/ai2c$revision.dll" ]; then
+        dlc_modules="$dlc_modules ai2c$revision:game/ai2c$revision.dll:config/ai2c$revision.toml:build/ppc_ai2c$revision"
+    else
+        # A translation left from a build that had the file would be linked in.
+        rm -rf "$repo_root/build/ppc_ai2c$revision"
+    fi
+done
 submodule="$repo_root/tools/XenonRecomp"
 tools_build="$repo_root/build/tools/XenonRecomp"
 
@@ -54,7 +68,16 @@ done
 require_build_tools
 cmake_build "$submodule" "$tools_build" XenonAnalyse XenonRecomp
 
-for module in $modules; do
+for module in $dlc_modules; do
+    # Their switch tables are XenonAnalyse's as they are (as config/ai2c_switch_tables.toml is for
+    # AI2C.dll), so they are made here rather than kept.
+    name=$(echo "$module" | cut -d: -f1)
+    image=$(echo "$module" | cut -d: -f2)
+    "$tools_build/XenonAnalyse/XenonAnalyse" "$repo_root/$image" "$repo_root/build/${name}_switch_tables.toml" >/dev/null ||
+        fail "XenonAnalyse failed on $image"
+done
+
+for module in $modules $dlc_modules; do
     name=$(echo "$module" | cut -d: -f1)
     image=$(echo "$module" | cut -d: -f2)
     config=$(echo "$module" | cut -d: -f3)

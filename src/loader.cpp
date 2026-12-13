@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Part of naruto-rise-recomp (https://github.com/jorjbarbosa/naruto-rise-recomp); see LICENSE.
 
-// Loading of the recompiled guest modules: default.xex at startup and AI2C.dll on XexLoadImage.
+// Loading of the recompiled guest modules: default.xex at startup and AI2C.dll (or the revision of it a
+// DLC pack brings) on XexLoadImage.
 
 #include "loader.h"
 
@@ -14,7 +15,11 @@
 #include <image.h>
 #include <xex.h>
 
+#define XXH_INLINE_ALL
+#include <xxhash.h>
+
 #include <atomic>
+#include <cinttypes>
 #include <mutex>
 #include <string_view>
 #include <unordered_map>
@@ -147,24 +152,66 @@ namespace
 
     // Recursive: the entry point of a module runs under it and may load modules itself.
     std::recursive_mutex g_modulesMutex;
-    GuestModule g_modules[] = { { &g_ppcModule_ai2c } };
-
-    GuestModule* ModuleByName(std::string_view fileName)
+    // One entry per module of g_ppcDllModules (AI2C.dll and the revisions recompiled with it), filled
+    // before main; the unused entries keep a null info.
+    constexpr size_t kMaxModules = 8;
+    GuestModule g_modules[kMaxModules];
+    const size_t g_moduleCount = []
     {
-        for (auto& module : g_modules)
+        size_t count = 0;
+        for (; g_ppcDllModules[count] != nullptr && count < kMaxModules; count++)
+            g_modules[count].info = g_ppcDllModules[count];
+        return count;
+    }();
+
+    bool AnyModuleNamed(std::string_view fileName)
+    {
+        for (size_t i = 0; i < g_moduleCount; i++)
         {
-            if (ascii::EqualNoCase(fileName, module.info->fileName))
-                return &module;
+            if (ascii::EqualNoCase(fileName, g_modules[i].info->fileName))
+                return true;
+        }
+        return false;
+    }
+
+    // The module recompiled from this very image: the revisions of AI2C.dll share its name pattern,
+    // load address and nearly its size, so the image's hash decides, never the name alone. A module
+    // without a hash (code generated before the recompiler wrote one) is matched by name, base and
+    // size, as before.
+    GuestModule* ModuleByImage(std::string_view fileName, const Image& image, uint64_t hash)
+    {
+        for (size_t i = 0; i < g_moduleCount; i++)
+        {
+            const PPCModuleInfo& info = *g_modules[i].info;
+            if (info.imageHash != 0 ? info.imageHash == hash
+                                    : ascii::EqualNoCase(fileName, info.fileName) && image.base == info.imageBase &&
+                                          image.size == info.imageSize)
+                return &g_modules[i];
+        }
+        return nullptr;
+    }
+
+    // A loaded module other than this one whose image the module's image would overwrite.
+    GuestModule* OverlappingLoadedModule(const GuestModule& module)
+    {
+        for (size_t i = 0; i < g_moduleCount; i++)
+        {
+            GuestModule& other = g_modules[i];
+            if (&other == &module || other.references <= 0)
+                continue;
+            if (module.info->imageBase < other.info->imageBase + other.info->imageSize &&
+                other.info->imageBase < module.info->imageBase + module.info->imageSize)
+                return &other;
         }
         return nullptr;
     }
 
     GuestModule* LoadedModuleByHandle(uint32_t handle)
     {
-        for (auto& module : g_modules)
+        for (size_t i = 0; i < g_moduleCount; i++)
         {
-            if (module.references > 0 && module.handle == handle)
-                return &module;
+            if (g_modules[i].references > 0 && g_modules[i].handle == handle)
+                return &g_modules[i];
         }
         return nullptr;
     }
@@ -222,11 +269,35 @@ uint32_t LoadGuestModule(const std::string& guestPath, PPCContext& ctx, uint8_t*
     std::lock_guard lock(g_modulesMutex);
     std::string_view fileName = guestPath;
     fileName.remove_prefix(fileName.find_last_of("\\/") + 1);
-    GuestModule* module = ModuleByName(fileName);
-    if (module == nullptr)
+    if (!AnyModuleNamed(fileName))
     {
         Log("XexLoadImage(\"%s\"): no recompiled module with that name", guestPath.c_str());
         status = kernel::X_STATUS_NO_SUCH_FILE;
+        return 0;
+    }
+
+    // The file decides which recompiled module runs it: the one made from the same image.
+    std::vector<uint8_t> file;
+    if (!kernel::ReadGuestFile(guestPath, file) || file.empty())
+    {
+        Log("error: cannot read %s", guestPath.c_str());
+        status = kernel::X_STATUS_NO_SUCH_FILE;
+        return 0;
+    }
+    Image image = Image::ParseImage(file.data(), file.size());
+    if (image.data == nullptr)
+    {
+        Log("error: %s is not a supported XEX", guestPath.c_str());
+        status = kernel::X_STATUS_INVALID_IMAGE_FORMAT;
+        return 0;
+    }
+    uint64_t hash = XXH3_64bits(image.data.get(), image.size);
+    GuestModule* module = ModuleByImage(fileName, image, hash);
+    if (module == nullptr)
+    {
+        Log("error: XexLoadImage(\"%s\"): no recompiled module was made from this image (base %08zX, size %08X, "
+            "hash %016" PRIX64 ")", guestPath.c_str(), image.base, image.size, hash);
+        status = kernel::X_STATUS_INVALID_IMAGE_FORMAT;
         return 0;
     }
     if (module->references > 0)
@@ -235,14 +306,22 @@ uint32_t LoadGuestModule(const std::string& guestPath, PPCContext& ctx, uint8_t*
         status = kernel::X_STATUS_SUCCESS;
         return module->handle;
     }
+    if (GuestModule* other = OverlappingLoadedModule(*module))
+    {
+        Log("error: XexLoadImage(\"%s\"): %s is loaded where its image goes", guestPath.c_str(),
+            other->info->fileName);
+        status = kernel::X_STATUS_INVALID_IMAGE_FORMAT;
+        return 0;
+    }
 
     // Loaded (again): a fresh image, so its data starts as the file has it.
-    std::vector<uint8_t> file;
-    bool read = kernel::ReadGuestFile(guestPath, file);
-    Image image;
-    status = ParseModuleImage(guestPath.c_str(), read, file, *module->info, image);
-    if (status != kernel::X_STATUS_SUCCESS)
+    if (image.base != module->info->imageBase || image.size != module->info->imageSize)
+    {
+        Log("error: %s does not match the recompiled code (base %08zX, size %08X)", guestPath.c_str(), image.base,
+            image.size);
+        status = kernel::X_STATUS_INVALID_IMAGE_FORMAT;
         return 0;
+    }
     memcpy(mem::Ptr(uint32_t(image.base)), image.data.get(), image.size);
     ResolveVariableImports(file);
     if (module->handle == 0)
@@ -267,8 +346,9 @@ uint32_t LoadGuestModule(const std::string& guestPath, PPCContext& ctx, uint8_t*
         return 0;
     }
 
-    Log("loaded %s: image %08X-%08X, entry %08X, %zu functions, handle %08X", module->info->fileName,
-        uint32_t(image.base), uint32_t(image.base + image.size), module->entryPoint, functions, module->handle);
+    Log("loaded %s: image %08X-%08X, entry %08X, %zu functions, handle %08X (from %s, image hash %016" PRIX64 ")",
+        module->info->fileName, uint32_t(image.base), uint32_t(image.base + image.size), module->entryPoint, functions,
+        module->handle, guestPath.c_str(), hash);
     status = kernel::X_STATUS_SUCCESS;
     return module->handle;
 }
@@ -293,8 +373,9 @@ PPCFunc* FindGuestFunction(uint32_t address)
 {
     if (PPCModuleContains(g_ppcModule_default, address))
         return *PPCModuleSlot(g_ppcModule_default, mem::g_base, address);
-    for (auto& module : g_modules)
+    for (size_t i = 0; i < g_moduleCount; i++)
     {
+        const GuestModule& module = g_modules[i];
         if (module.loaded && PPCModuleContains(*module.info, address))
             return *PPCModuleSlot(*module.info, mem::g_base, address);
     }
