@@ -168,6 +168,7 @@ in the port menu. An environment variable overrides a setting for one run withou
 | `audio.mute_in_background` | | `false`, `true` |
 | `gamepad.dead_zone` | | `0` to `50` percent |
 | `game.language` | `ROAN_LANGUAGE` | `english`, `french`, `spanish`, `italian`, `german` |
+| `game.dlc_full_license` | `ROAN_DLC_FULL_LICENSE` | `false`, `true`: report every installed DLC pack as fully licensed (see [DLC packs](#dlc-packs)) |
 | `keyboard.*` | | one or two SDL key names per controller input |
 
 For development, `ROAN_GPU_API` (`d3d12`, `vulkan`, `none`), `ROAN_GPU_DEBUG=1` (the D3D12 debug layer or the

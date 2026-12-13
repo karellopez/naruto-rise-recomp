@@ -9,6 +9,7 @@
 #include "kernel/xam.h"
 
 #include "host/paths.h"
+#include "settings/settings.h"
 #include "vfs/folder.h"
 
 #include <array>
@@ -134,9 +135,15 @@ namespace
     // The packs' STFS headers carry license bits; the packs bought on the console carry only bit 0,
     // which the game reads as a trial: it greys a DLC character or stage out after 3 uses per profile.
     // A .header that records the mask (4 bytes after the display name) gives it; one that records none
-    // gives every bit, as the legacy branch writes for packs placed by hand.
+    // gives every bit, as the legacy branch writes for packs placed by hand. game.dlc_full_license (off
+    // by default) gives every bit to all of them.
     uint32_t PackLicense(const Package& package, const char*& source)
     {
+        if (settings::DlcFullLicense())
+        {
+            source = "every bit: dlc_full_license";
+            return kFullLicense;
+        }
         std::ifstream header(package.Header(), std::ios::binary);
         uint8_t mask[4];
         if (header.seekg(kDisplayNameSize) && header.read(reinterpret_cast<char*>(mask), sizeof(mask)))

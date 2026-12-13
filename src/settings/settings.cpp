@@ -122,6 +122,7 @@ namespace settings
             kDeadZone,
             kKeyboardFirst, // the PadInput order
             kLanguage = kKeyboardFirst + size_t(PadInput::Count),
+            kDlcFullLicense,
             kCount,
         };
 
@@ -222,6 +223,11 @@ namespace settings
                 .apply = Apply::Restart, .choices = kLanguages,
                 .comment = "english, french (texts, voices, movies), spanish, italian, german (texts only).\n"
                            "Applies at the next start. ROAN_LANGUAGE" },
+            { .table = "game", .key = "dlc_full_license", .variable = "ROAN_DLC_FULL_LICENSE", .kind = Kind::Bool,
+                .apply = Apply::Restart,
+                .comment = "Report every installed DLC pack as fully licensed. false, true. Packs bought on a console\n"
+                           "record only the trial license bit: the game then allows 3 uses per DLC character or\n"
+                           "stage. Applies at the next start. ROAN_DLC_FULL_LICENSE" },
         };
         static_assert(std::size(kOptions) == kCount);
         static_assert(std::size(kLanguages) == std::size(kXdkLanguages));
@@ -1103,6 +1109,11 @@ namespace settings
     Language GameLanguage()
     {
         return Language(Number(kLanguage));
+    }
+
+    bool DlcFullLicense()
+    {
+        return Number(kDlcFullLicense) != 0;
     }
 
     uint32_t XdkLanguage()

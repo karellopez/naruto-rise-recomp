@@ -133,6 +133,9 @@ namespace settings
     Language GameLanguage();
     // The XDK language of game.language: the answer to ExGetXConfigSetting(3, 9).
     uint32_t XdkLanguage();
+    // game.dlc_full_license: every installed DLC pack is reported as fully licensed, whatever license
+    // its header records (kernel/content.cpp). Read when the game opens a pack.
+    bool DlcFullLicense();
 
     // ---- The menu pages (phase 6). Main thread. ----
 
