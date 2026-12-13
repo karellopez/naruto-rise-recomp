@@ -107,7 +107,11 @@ namespace ui
             Log("ui: error: %s is not a path under data/ui", path.c_str());
             return 0;
         }
+#ifdef _WIN32
         FILE* file = _wfopen((root_ / relative).c_str(), L"rb");
+#else
+        FILE* file = std::fopen((root_ / relative).c_str(), "rb");
+#endif
         return Rml::FileHandle(file);
     }
 

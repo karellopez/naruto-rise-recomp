@@ -25,7 +25,9 @@
 #include <span>
 #include <sstream>
 #include <string_view>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 namespace settings
 {
@@ -881,14 +883,24 @@ namespace settings
                 const toml::source_position& at = error.source().begin;
                 std::filesystem::path bad = file;
                 bad += ".bad";
+#ifdef _WIN32
                 bool kept = MoveFileExW(file.c_str(), bad.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+                std::error_code renameError;
+                std::filesystem::rename(file, bad, renameError);
+                bool kept = !renameError;
+#endif
                 Log("settings: error: %s line %u column %u: %.*s; using the defaults%s", path.c_str(),
                     unsigned(at.line), unsigned(at.column), int(error.description().size()),
                     error.description().data(),
                     kept ? (", the file is kept as " + host::PathText(bad)).c_str() : "");
                 if (!kept)
                 {
+#ifdef _WIN32
                     Log("settings: error: cannot rename it (error %lu); it is left as it is", GetLastError());
+#else
+                    Log("settings: error: cannot rename it (%s); it is left as it is", renameError.message().c_str());
+#endif
                     g_unreadable = true;
                 }
                 g_document = {};
@@ -939,11 +951,21 @@ namespace settings
                 return false;
             }
         }
+#ifdef _WIN32
         if (!MoveFileExW(temporary.c_str(), g_file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         {
             Log("settings: error: cannot replace %s (error %lu)", path.c_str(), GetLastError());
             return false;
         }
+#else
+        // rename() replaces the file atomically on POSIX.
+        std::filesystem::rename(temporary, g_file, error);
+        if (error)
+        {
+            Log("settings: error: cannot replace %s (%s)", path.c_str(), error.message().c_str());
+            return false;
+        }
+#endif
         g_changed = false;
         Log("settings: wrote %s", path.c_str());
         return true;
