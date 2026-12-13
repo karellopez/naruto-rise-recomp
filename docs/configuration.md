@@ -129,6 +129,7 @@ The values below match `app/narutorise.toml`:
 | `input_backend` | `"sdl"` | Physical input provider (`sdl` or `xinput`); changing it requires a game restart |
 | `mnk_mode` | `false` | Legacy keyboard/mouse selection; native Automatic and per-port profiles take precedence |
 | `log_level` | `"info"` | Logging level |
+| `dlc_full_license` | `false` | Report installed DLC packs as fully licensed, for packs that carry only the trial license bit. See [Trial licenses](dlc.md#21-trial-licenses) |
 
 The menu provides anisotropic filtering up to 16×. The internal `anisotropic_override` value uses the SDK's encoding; select the desired level through the interface.
 

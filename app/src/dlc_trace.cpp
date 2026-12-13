@@ -2,9 +2,14 @@
 // wrappers of XamContentCreateEx (822DE038), XamContentClose (822DE0A8) and
 // XamContentCreateEnumerator (822DE0C8). A few calls per fight; each line
 // starts with "[narutorise] content".
+//
+// dlc_full_license (opt-in, off by default): installed DLC packs are reported
+// as fully licensed. See docs/dlc.md, "Trial licenses".
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 
+#include <rex/cvar.h>
 #include <rex/hook.h>
 #include <rex/logging.h>
 #include <rex/system/kernel_state.h>
@@ -12,10 +17,25 @@
 
 #include "generated/default/narutorise_init.h"
 
+REXCVAR_DEFINE_BOOL(dlc_full_license, false, "narutorise/DLC",
+                    "Report installed DLC packs as fully licensed (packs that carry only the trial license bit "
+                    "are otherwise limited to 3 uses per character or stage). NARUTORISE_DLC_FULL_LICENSE=1|0 "
+                    "overrides it.");
+
 namespace {
 
 uint32_t Load32(const uint8_t* base, uint32_t address) {
   return __builtin_bswap32(*reinterpret_cast<const uint32_t*>(base + address));
+}
+
+void Store32(uint8_t* base, uint32_t address, uint32_t value) {
+  *reinterpret_cast<uint32_t*>(base + address) = __builtin_bswap32(value);
+}
+
+// dlc_full_license, or NARUTORISE_DLC_FULL_LICENSE (1 / 0) when set.
+bool FullLicense() {
+  if (const char* value = std::getenv("NARUTORISE_DLC_FULL_LICENSE"); value && *value) return value[0] == '1';
+  return REXCVAR_GET(dlc_full_license);
 }
 
 std::string GuestString(const uint8_t* base, uint32_t address, size_t limit) {
@@ -54,11 +74,22 @@ REX_HOOK_RAW(sub_822DE038) {
   const uint32_t type = data ? Load32(base, data + 4) : 0;
   const std::string open_before = OpenPath(root);
   __imp__sub_822DE038(ctx, base);
+  // Trial licenses (opt-in): the paid packs bought on the console (Jiraiya & Sarutobi,
+  // Choji & Temari, Japanese Voices) carry only license bit 0 in their STFS header: the
+  // purchase license does not travel with a package. The game reads bit 1 as the full
+  // license and bit 0 as a trial (0x82688C30), and greys a trial character or stage out
+  // after 3 uses per profile (0x82553F90). With dlc_full_license, a successful open of
+  // installed marketplace content (type 2) returns the full mask, as the port already
+  // writes for the headers it makes itself (AutoInstallDlc, 0xFFFFFFFF). Off by default:
+  // the package's own bits.
+  const uint32_t license_before = license && !overlapped ? Load32(base, license) : 0xFFFFFFFFu;
+  if (ctx.r3.u32 == 0 && type == 2 && license && !overlapped && license_before != 0xFFFFFFFFu && FullLicense())
+    Store32(base, license, 0xFFFFFFFFu);
   REXLOG_INFO("[narutorise] content create: root='{}' file='{}' type={:#x} flags={:#x} overlapped={:#x} "
-              "open_before={} result={:#x} disposition={} license={} open_after={} lr={:#x}",
+              "open_before={} result={:#x} disposition={} license={} (package {}) open_after={} lr={:#x}",
               root, file, type, flags, overlapped, open_before, ctx.r3.u32,
               disposition && !overlapped ? Load32(base, disposition) : 0xFFFFFFFFu,
-              license && !overlapped ? Load32(base, license) : 0xFFFFFFFFu, OpenPath(root), lr);
+              license && !overlapped ? Load32(base, license) : 0xFFFFFFFFu, license_before, OpenPath(root), lr);
 }
 
 REX_HOOK_RAW(sub_822DE0A8) {

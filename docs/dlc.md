@@ -55,6 +55,12 @@ Already installed packages are recognized by their content and corresponding hea
 
 `tools/install-content.ps1` helps copy **already extracted files** and Title Updates; pass `-UserDataRoot` with the exact active guest root for DLC operations (or explicitly set `REX_USER_DATA_ROOT`); the tool does not guess Documents or a persisted selection. it does not extract STFS packages. The menu + runtime workflow described above performs that extraction.
 
+### 2.1. Trial licenses
+
+An installed pack reports the license bits of its STFS header. The Jiraiya & Sarutobi, Choji & Temari and Japanese Voices packs bought on a console carry only bit 0, which the game reads as a trial: each trial character or stage can be used 3 times per profile and is then greyed out. The purchase license does not travel with a package. Packs placed by hand get a header with the full mask from the runtime (see above), so this concerns packs installed from their STFS files.
+
+`dlc_full_license = true` in `narutorise.toml` (off by default) reports every installed pack as fully licensed when the game opens it. `NARUTORISE_DLC_FULL_LICENSE=1` (or `0`) in the environment overrides the setting for one run. Each `content create` line of the log (section 5) shows the mask returned to the game and, in brackets, the package's own.
+
 ## 3. Build with the DLC module
 
 ### 3.1. Why are there separate engine DLLs?
