@@ -229,6 +229,21 @@ crater at the end of Choji's Human Boulder.
 **Not supported.** The main menu's Exclusive Content entry starts `LinkApp.xex`, a separate program on the disc
 that no port translates (issue #110); this runtime shows QUIT GAME there instead.
 
+## Saves from the legacy build
+
+`tools/legacy/legacy-saves-to-main.py <legacy data folder> data/user [--dry-run]` copies the saves of the legacy
+build (the `legacy` branch; on Linux its data folder is `~/.local/share/narutorise`) into this runtime's user
+folder: each save folder byte for byte with its display name and thumbnail, and the game's title-specific
+profile records (`XPROFILE_TITLE_SPECIFIC1` to `3`; one of them holds the DLC trial counters) into
+`profile/E000000000000001/settings.bin`. It only reads the legacy folder and never replaces a save that is
+already there. Achievements are not copied: this runtime has none.
+
+`tools/legacy/main-saves-to-legacy.py data/user <new folder> [--dry-run]` does the reverse into a new, empty
+folder in the legacy layout, whose files you then copy by hand into the legacy data folder (back it up first,
+with the game closed); it refuses to write into `~/.local/share/narutorise` itself. On copies, legacy to main
+and back gives byte-identical saves and profile records. The field mappings are written at the top of each
+script.
+
 ## Status
 
 The game boots, plays its videos, and runs its menus, the open world and fights on Direct3D 12 and Vulkan on
