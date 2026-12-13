@@ -29,6 +29,7 @@ namespace gpu::textures
         DepthFloat,     // k_24_8_FLOAT: the 20e4 depth as a float
         DXT1ToRGBA8,    // block-compressed textures whose base is not a multiple of 4 texels
         DXT5ToRGBA8,
+        DXT3ToRGBA8,    // k_DXT2_3 (the DLC stages' textures)
         DXNToRG8,
         CTX1ToRG8,      // k_CTX1 always: the host has no CTX1
     };

@@ -19,16 +19,17 @@ namespace gpu::textures
         using HF = plume::RenderFormat;
         using C = Conversion;
 
-        // The formats the game uses: those of its assets (k_8, k_DXT1, k_DXT4_5, k_DXN, k_CTX1) and
-        // those it makes at run time (k_8_8_8_8 and the depth formats of the resolves, k_5_6_5 of the
-        // save thumbnail, the float formats of the vertex textures). The host swizzle replicates the
-        // last host component into the missing ones (RRRR, RGGG), and k_5_6_5 reads its fourth
-        // component from blue.
+        // The formats the game uses: those of its assets (k_8, k_DXT1, k_DXT2_3 in the DLC stages,
+        // k_DXT4_5, k_DXN, k_CTX1) and those it makes at run time (k_8_8_8_8 and the depth formats of
+        // the resolves, k_5_6_5 of the save thumbnail, the float formats of the vertex textures). The
+        // host swizzle replicates the last host component into the missing ones (RRRR, RGGG), and
+        // k_5_6_5 reads its fourth component from blue.
         constexpr Format kFormats[] = {
             { 2, 1, 1, HF::R8_UNORM, 1, { 0, 0, 0, 0 }, C::None },                      // k_8
             { 4, 1, 2, HF::R8G8B8A8_UNORM, 4, { 0, 1, 2, 2 }, C::R5G6B5ToRGBA8 },       // k_5_6_5
             { 6, 1, 4, HF::R8G8B8A8_UNORM, 4, { 0, 1, 2, 3 }, C::None },                // k_8_8_8_8
             { 18, 4, 8, HF::BC1_UNORM, 8, { 0, 1, 2, 3 }, C::None },                    // k_DXT1
+            { 19, 4, 16, HF::BC2_UNORM, 16, { 0, 1, 2, 3 }, C::None },                  // k_DXT2_3 (DLC stages)
             { 20, 4, 16, HF::BC3_UNORM, 16, { 0, 1, 2, 3 }, C::None },                  // k_DXT4_5
             { 22, 1, 4, HF::R32_FLOAT, 4, { 0, 0, 0, 0 }, C::DepthUnorm },              // k_24_8
             { 23, 1, 4, HF::R32_FLOAT, 4, { 0, 0, 0, 0 }, C::DepthFloat },              // k_24_8_FLOAT
@@ -43,6 +44,7 @@ namespace gpu::textures
         // The block-compressed formats decompressed into texels.
         constexpr Format kDecompressedFormats[] = {
             { 18, 4, 8, HF::R8G8B8A8_UNORM, 4, { 0, 1, 2, 3 }, C::DXT1ToRGBA8 },
+            { 19, 4, 16, HF::R8G8B8A8_UNORM, 4, { 0, 1, 2, 3 }, C::DXT3ToRGBA8 },
             { 20, 4, 16, HF::R8G8B8A8_UNORM, 4, { 0, 1, 2, 3 }, C::DXT5ToRGBA8 },
             { 49, 4, 16, HF::R8G8_UNORM, 2, { 0, 1, 1, 1 }, C::DXNToRG8 },
         };
@@ -139,6 +141,14 @@ namespace gpu::textures
                 AlphaBlock(block, alpha);
                 for (uint32_t i = 0; i < 16; i++)
                     texels[4 * i + 3] = alpha[i];
+                break;
+            }
+            case C::DXT3ToRGBA8:
+            {
+                // 64 bits of explicit 4-bit alpha, then the color block (always four colors).
+                ColorBlock(block + 8, false, texels);
+                for (uint32_t i = 0; i < 16; i++)
+                    texels[4 * i + 3] = uint8_t(((block[i / 2] >> (4 * (i & 1))) & 15) * 17);
                 break;
             }
             case C::DXNToRG8:
