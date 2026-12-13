@@ -28,6 +28,7 @@
 // files without P records retain their original SlotAssignment behavior.
 
 #include "input_replay.h"
+#include "test_pad.h"
 #include "menu/input_gate.h"
 #include "controls/runtime.h"
 #include <rex/cvar.h>
@@ -414,7 +415,7 @@ const char* Variable(const char* name) {
   return value && *value ? value : nullptr;
 }
 
-std::unique_ptr<rex::input::InputSystem> NativeInput(std::shared_ptr<Recorder> recorder = {}) {
+std::unique_ptr<rex::input::InputSystem> NativeInput(std::shared_ptr<Recorder> recorder = {}, bool idle_pad2 = false) {
   auto input = std::make_unique<rex::input::InputSystem>(nullptr);
   const auto add = [&](std::unique_ptr<InputDriver> driver) {
     if (driver->Setup() != X_STATUS_SUCCESS) return;
@@ -429,8 +430,11 @@ std::unique_ptr<rex::input::InputSystem> NativeInput(std::shared_ptr<Recorder> r
 #endif
     add(std::make_unique<rex::input::sdl::SDLInputDriver>(nullptr, 0));
   add(std::make_unique<rex::input::mnk::MnkInputDriver>(nullptr, 0));
+  // In-game test tool: NARUTORISE_PAD2_IDLE=1 alone adds an idle player 2 next to the real devices.
+  if (idle_pad2) input->AddDriver(narutorise::testpad::Driver());
   input->AddDriver(std::make_unique<rex::input::nop::NopInputDriver>(nullptr, 1));
-  input->SetDeviceAssignment(narutorise::controls::ConfiguredAssignment());
+  auto assignment = narutorise::controls::ConfiguredAssignment();
+  input->SetDeviceAssignment(idle_pad2 ? narutorise::testpad::Assignment(std::move(assignment)) : std::move(assignment));
   return input;
 }
 
@@ -440,6 +444,15 @@ std::unique_ptr<rex::system::IInputSystem> CreateInputSystem(bool tool_mode) {
   const char* record = Variable("REX_NATIVE_INPUT_RECORD");
   const char* replay = Variable("REX_NATIVE_INPUT_REPLAY");
   if (tool_mode) return rex::input::CreateDefaultInputSystem(tool_mode);
+  // In-game test tool (test_pad.h): a step script for player 1 (the real devices are
+  // left out) and / or an idle player 2. Off unless its variables are set.
+  if (narutorise::testpad::Requested()) {
+    if (!narutorise::testpad::Scripted()) return NativeInput({}, true);
+    auto input = std::make_unique<rex::input::InputSystem>(nullptr);
+    input->AddDriver(narutorise::menu::GateInput(narutorise::testpad::Driver()));
+    input->SetDeviceAssignment(narutorise::testpad::Assignment(nullptr));
+    return input;
+  }
   if (!record && !replay) return narutorise::menu::input_gate_enabled.load() ? NativeInput() : rex::input::CreateDefaultInputSystem(tool_mode);
   auto input = std::make_unique<rex::input::InputSystem>(nullptr);
   bool built = false;

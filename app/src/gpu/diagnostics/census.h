@@ -24,6 +24,8 @@ int GuardCensus();
 bool SkipUncoveredDraws();
 // The occurrence of this reason (from 1), or 0 past the reason cap.
 uint64_t NoteCensus(const std::string& reason);
+// Draws skipped so far, all reasons (the in-game test tool, test_pad.h, logs it at each shot).
+uint64_t CensusSkipped();
 // An uncovered operation outside the draw (tiling, resolve, Swap, query, D3D
 // entries) is reduced to what the boundary covers, or skipped, and counted
 // instead of stopping the title: the parameters the boundary does not cover

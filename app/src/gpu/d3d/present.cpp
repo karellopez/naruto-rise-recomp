@@ -14,6 +14,8 @@
 #include "gpu/common/sha256.h"
 #include "gpu/settings.h"
 #include "gpu/ui/layer.h"
+#include "test_pad.h"
+#include "gpu/diagnostics/census.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -177,12 +179,16 @@ bool PresentFrame(const std::shared_ptr<host::FramePresent>& present) {
   const uint64_t n = presents_posted.fetch_add(1) + 1;
   // What the UI layer changed since the last Swap, ahead of the Present (FIFO).
   if (dispatcher) ui::UiLayer().Deliver(*dispatcher);
-  return dispatcher && dispatcher->Post([present, n](Engine& engine, std::string& out) {
+  // In-game test tool (test_pad.h): the pad script advances once per Swap; a "shot" step reads this present back.
+  bool shot_half = false;
+  std::string shot = narutorise::testpad::OnFrame(present->swap, shot_half);
+  return dispatcher && dispatcher->Post([present, n, shot, shot_half](Engine& engine, std::string& out) {
     std::vector<uint8_t> bgra;
     uint32_t w = 0, h = 0;
     const bool capture = n <= PresentCaptures() || present->capture;
     bool presented = false;
-    const bool ok = engine.Present(present->slot, capture, bgra, w, h, out, &presented);
+    const bool ok = engine.Present(present->slot, capture || !shot.empty(), bgra, w, h, out, &presented);
+    if (!shot.empty()) narutorise::testpad::SaveShot(shot, bgra, w, h, shot_half, CensusSkipped());
     ui::UiLayer().NotifyPresented(ok, presented);
     const uint64_t done = presents_done.fetch_add(1) + 1;
     if (!ok || capture || (Diagnostics() && (done <= 8 || done % 300 == 0)))

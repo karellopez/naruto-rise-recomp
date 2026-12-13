@@ -26,6 +26,7 @@ set(NARUTORISE_SOURCES
     src/engine_free.cpp
     src/title_thread.cpp
     src/input_replay.cpp
+    src/test_pad.cpp
     src/graphics_device.cpp
     src/crash_report.cpp
     src/game_image.cpp
@@ -301,7 +302,8 @@ add_executable(narutorise_controls_legacy_config_test EXCLUDE_FROM_ALL tests/con
 target_link_libraries(narutorise_controls_legacy_config_test PRIVATE narutorise_menu_components)
 add_executable(narutorise_controls_key_names_test EXCLUDE_FROM_ALL tests/key_bindings_test.cpp)
 target_link_libraries(narutorise_controls_key_names_test PRIVATE narutorise_menu_components)
-add_executable(narutorise_controls_replay_test EXCLUDE_FROM_ALL tests/controls_replay_test.cpp src/input_replay.cpp)
+add_executable(narutorise_controls_replay_test EXCLUDE_FROM_ALL tests/controls_replay_test.cpp src/input_replay.cpp
+               src/test_pad.cpp)
 target_link_libraries(narutorise_controls_replay_test PRIVATE narutorise_menu_components)
 target_link_libraries(narutorise_dlc_test PRIVATE narutorise_menu_components)
 if(WIN32)

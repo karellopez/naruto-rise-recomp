@@ -77,6 +77,10 @@ uint64_t NoteCensus(const std::string& reason) {
   }
   return ++it->second.count;
 }
+uint64_t CensusSkipped() {
+  std::lock_guard lock(census.mutex);
+  return census.skipped;
+}
 bool NoteUncoveredOperation(const std::string& reason, uint32_t lr) {
   if (!SkipUncoveredDraws()) return false;
   const uint64_t swap = swaps.load() + 1;

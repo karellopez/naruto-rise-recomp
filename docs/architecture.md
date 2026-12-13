@@ -57,7 +57,7 @@ PowerPC code is translated ahead of time into C++. The ReXGlue runtime provides 
 
 `ultrawide.cpp` validates and modifies the projection constant at `0x826F5108`. Presentation depends on the SDK patch. `intro_skip.cpp` contains hooks specific to intro videos.
 
-`graphics_device.cpp` resolves the graphics card selected by name for both renderers; `main.cpp` also exports the hybrid laptop hints (`NvOptimusEnablement`, `AmdPowerXpressRequestHighPerformance`). `save_thumbnail.cpp` guards the autosave thumbnail capture against a race between the game's render task and its save thread. `input_replay.cpp` records and replays controller input for repeatable test runs (`REX_NATIVE_INPUT_RECORD`, `REX_NATIVE_INPUT_REPLAY`).
+`graphics_device.cpp` resolves the graphics card selected by name for both renderers; `main.cpp` also exports the hybrid laptop hints (`NvOptimusEnablement`, `AmdPowerXpressRequestHighPerformance`). `save_thumbnail.cpp` guards the autosave thumbnail capture against a race between the game's render task and its save thread. `input_replay.cpp` records and replays controller input for repeatable test runs (`REX_NATIVE_INPUT_RECORD`, `REX_NATIVE_INPUT_REPLAY`). `test_pad.cpp` is an in-game test tool, off unless its variables are set: a controller step script for player 1 timed in game frames (`NARUTORISE_PAD_REPLAY`, format at the top of the file), an idle second controller (`NARUTORISE_PAD2_IDLE=1`) and PNG shots of the presented frame with the count of skipped native draws (`NARUTORISE_SHOT_DIR`, `NARUTORISE_SHOT_EVERY`).
 
 ## Native renderer
 
