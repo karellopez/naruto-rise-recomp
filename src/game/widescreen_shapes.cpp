@@ -20,6 +20,14 @@
 // A repeating bitmap keeps the size of its texels: its texture coordinates follow the new place instead
 // of the shape. The other shapes, the texts and the images (DrawBitmaps) stay in the frame.
 //
+// The title, the main menu's background and the fight's character and stage selections (ROAN_MENU_FILL,
+// widescreen.cpp) go by pieces instead, as the previous port (ReXGlue, widescreen/catalog.cpp) does: a piece is
+// a character of the movie's display list by its depths from the root (GFx's display traversal, hooked below),
+// and a piece with anchors gets its matrix moved for every draw it makes (shapes, texts and bitmaps alike):
+// enlarged alike on both axes until the stage covers the picture (a background), widened over the picture (a
+// plain fill), or moved by the margin to the picture's edge (the characters at the bottom right of the title).
+// Nothing is stretched on one axis but plain fills.
+//
 // Threading: a movie is drawn on one thread, from BeginShapes to EndShapes; the state is that thread's.
 
 #include "game/widescreen_shapes.h"
@@ -34,10 +42,17 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <optional>
+#include <span>
+#include <string_view>
 
 DECLARE_ORIGINAL(GFX_RENDERER_SET_MATRIX);
+DECLARE_ORIGINAL(GFX_SPRITE_DISPLAY);
+DECLARE_ORIGINAL(GFX_SHAPE_DISPLAY);
+DECLARE_ORIGINAL(GFX_TEXT_DISPLAY);
+DECLARE_ORIGINAL(GFX_BUTTON_DISPLAY);
 DECLARE_ORIGINAL(GFX_RENDERER_SET_VERTICES);
 DECLARE_ORIGINAL(GFX_RENDERER_DRAW_SHAPE);
 
@@ -55,6 +70,8 @@ namespace
     constexpr float kStageMiddleY = kStageHeight / 2;
     // How far inside the stage a shape's side may stop and still count as against the stage's edge.
     constexpr float kEdgeSlack = 4.0f * kTwips;
+    // A character's depth in its parent's display list (GFx).
+    constexpr uint32_t kDisplayDepth = 24;
     // How far past the picture's edge a band's outer side goes: GFx's anti-aliased fringe along it, a
     // pixel of the stage before, would show as a fade at the picture's edge once the band is stretched.
     // The same for its ends in a tall picture.
@@ -94,6 +111,96 @@ namespace
         { "menu\\menu_*", Kind::EdgeBands, 0.0f, 0.0f, false },
         // A training's panel against the left side.
         { "training\\training_*", Kind::EdgeBands, 0.0f, 0.0f, false },
+    };
+
+    // The pieces of the movies that go by pieces (ROAN_MENU_FILL), from the previous port's catalog
+    // (widescreen/catalog.cpp, measured on the movies' stages; the depths are those of Naruto_clip.SRA's display
+    // lists). A piece's rule covers everything under it; the longest matching path wins.
+    enum Anchor : uint8_t
+    {
+        kAnchorLeft = 1,    // moved by the margin to the picture's left edge
+        kAnchorRight = 2,
+        kAnchorTop = 4,
+        kAnchorBottom = 8,
+        kAnchorCover = 16,  // enlarged alike on both axes about the stage's middle until the stage covers the picture
+        kAnchorExtend = 32, // widened about the stage's middle to the picture's width (plain fills only)
+        kAnchorFill = 64,   // widened and heightened to the picture (plain fills only)
+    };
+    constexpr size_t kMaxPath = 6;
+    struct Piece
+    {
+        uint16_t path[kMaxPath] = {};
+        uint8_t length = 0;
+        uint8_t anchors = 0;
+    };
+    constexpr Piece P(std::initializer_list<uint16_t> path, uint8_t anchors)
+    {
+        Piece piece;
+        for (uint16_t depth : path)
+            if (piece.length < kMaxPath)
+                piece.path[piece.length++] = depth;
+        piece.anchors = anchors;
+        return piece;
+    }
+    // The title and the main menu's background: the sky (one bitmap), the overlay over its right half and the
+    // two strips of clouds that scroll across the stage cover the picture; the plain overlay fills it; the hill
+    // and the characters at the bottom right go to the picture's bottom and right edges.
+    constexpr Piece kPressStart[] = {
+        P({ 1 }, kAnchorCover), P({ 35 }, kAnchorCover), P({ 2 }, kAnchorCover), P({ 4 }, kAnchorCover),
+        P({ 7 }, kAnchorCover), P({ 36 }, kAnchorFill), P({ 10 }, kAnchorRight | kAnchorBottom),
+        P({ 11 }, kAnchorRight | kAnchorBottom), P({ 12 }, kAnchorRight | kAnchorBottom),
+        P({ 13 }, kAnchorRight | kAnchorBottom),
+    };
+    constexpr Piece kMainMenuBackground[] = {
+        P({ 1 }, kAnchorCover), P({ 19 }, kAnchorCover), P({ 2 }, kAnchorCover), P({ 4 }, kAnchorCover),
+        P({ 7 }, kAnchorCover), P({ 20 }, kAnchorFill), P({ 10 }, kAnchorRight | kAnchorBottom),
+        P({ 11 }, kAnchorRight | kAnchorBottom), P({ 12 }, kAnchorRight | kAnchorBottom),
+        P({ 13 }, kAnchorRight | kAnchorBottom),
+    };
+    // The character selection: a radial gradient and a turning bitmap behind everything cover the picture, the
+    // black banner of the names (one plain shape) spans its width, and each player's jutsu, stats and name
+    // panels go to their side's edge.
+    constexpr Piece kCharacterSelection[] = {
+        P({ 1 }, kAnchorCover), P({ 2 }, kAnchorCover), P({ 5 }, kAnchorExtend),
+        P({ 28 }, kAnchorLeft), P({ 134 }, kAnchorLeft), P({ 196 }, kAnchorLeft),
+        P({ 81 }, kAnchorRight), P({ 163 }, kAnchorRight), P({ 198 }, kAnchorRight), P({ 204 }, kAnchorRight),
+    };
+    // The stage selection: the same gradient and turning bitmap.
+    constexpr Piece kArenaSelection[] = { P({ 1 }, kAnchorCover), P({ 2 }, kAnchorCover) };
+    // The paper of the pause menu, the saves and the options: its plain fill over the picture (the swirl on it
+    // keeps its size).
+    constexpr Piece kInGameBackground[] = { P({ 1 }, kAnchorFill) };
+    // The pause menu, the options and the saves: the banner and the borders against the picture's sides, the
+    // left column (the list, its cursor and button) at its distance from the left border.
+    constexpr Piece kPause[] = {
+        P({ 1 }, kAnchorLeft), P({ 13 }, kAnchorLeft), P({ 14 }, kAnchorLeft), P({ 12 }, kAnchorRight),
+        P({ 33 }, kAnchorRight), P({ 34 }, kAnchorLeft), P({ 62 }, kAnchorLeft), P({ 60 }, kAnchorLeft),
+    };
+    constexpr Piece kOptions[] = {
+        P({ 7 }, kAnchorLeft), P({ 18 }, kAnchorLeft), P({ 19 }, kAnchorLeft), P({ 17 }, kAnchorRight),
+        P({ 20 }, kAnchorRight), P({ 1 }, kAnchorLeft), P({ 21 }, kAnchorLeft), P({ 62 }, kAnchorLeft),
+        P({ 55 }, kAnchorLeft), P({ 79 }, kAnchorLeft),
+    };
+    constexpr Piece kSaveGame[] = {
+        P({ 1 }, kAnchorLeft), P({ 17 }, kAnchorLeft), P({ 18 }, kAnchorLeft), P({ 16 }, kAnchorRight),
+        P({ 21 }, kAnchorRight), P({ 11 }, kAnchorLeft), P({ 22 }, kAnchorLeft), P({ 48 }, kAnchorLeft),
+        P({ 82 }, kAnchorLeft),
+    };
+
+    struct PieceRule
+    {
+        std::string_view movie;
+        std::span<const Piece> pieces;
+    };
+    constexpr PieceRule kPieceRules[] = {
+        { "menu\\pressstart", kPressStart },
+        { "menu\\mainmenu_background", kMainMenuBackground },
+        { "menu\\menu_characterselection", kCharacterSelection },
+        { "menu\\menu_arenaselection", kArenaSelection },
+        { "menu\\menu_ingamebackground", kInGameBackground },
+        { "menu\\menu_pause", kPause },
+        { "menu\\menu_option", kOptions },
+        { "menu\\menu_savegame", kSaveGame },
     };
 
     // The guest stack the renderer's SetMatrix runs on when a hook calls it (GuestCall): this far below
@@ -183,8 +290,91 @@ namespace
         uint32_t vertexCount = 0;
         uint32_t vertexStride = 0;
         bool drawingWide = false;
+        // A movie that goes by pieces: its pieces, and GFx's display traversal: the sprite level (0 outside the
+        // movie's root, 1 inside _level0) and the depths of the characters being displayed from the root down
+        // (past kMaxPath they keep counting, unrecorded).
+        std::span<const Piece> pieces;
+        int level = 0;
+        int length = 0;
+        uint16_t path[kMaxPath] = {};
     };
     thread_local State t_state;
+
+    // The rule of the piece being displayed: the longest whose path starts the current one; null for none.
+    const Piece* CurrentPiece(const State& state)
+    {
+        const Piece* best = nullptr;
+        size_t length = size_t(std::min<int>(state.length, int(kMaxPath)));
+        for (const Piece& piece : state.pieces)
+        {
+            if (piece.length == 0 || piece.length > length || (best != nullptr && piece.length <= best->length))
+                continue;
+            if (std::equal(piece.path, piece.path + piece.length, state.path))
+                best = &piece;
+        }
+        return best;
+    }
+
+    void EnterPiece(State& state, uint32_t depth)
+    {
+        if (state.length < int(kMaxPath))
+            state.path[state.length] = uint16_t(depth);
+        state.length++;
+    }
+
+    // A piece's matrix (stage twips) moved by its anchors in a picture of that stretch: the stage is the 16:9
+    // frame in the middle of a picture 1280 * stretch.x by 720 * stretch.y stage pixels.
+    Affine Anchored(Affine m, uint8_t anchors, const gpu::Stretch& stretch)
+    {
+        auto scaleX = [&](float k) {
+            m.a *= k;
+            m.b *= k;
+            m.c = m.c * k + kStageMiddle * (1.0f - k);
+        };
+        auto scaleY = [&](float k) {
+            m.d *= k;
+            m.e *= k;
+            m.f = m.f * k + kStageMiddleY * (1.0f - k);
+        };
+        if ((anchors & kAnchorCover) != 0)
+        {
+            float k = std::max(stretch.x, stretch.y);
+            scaleX(k);
+            scaleY(k);
+            return m;
+        }
+        if ((anchors & (kAnchorExtend | kAnchorFill)) != 0)
+            scaleX(stretch.x);
+        if ((anchors & kAnchorFill) != 0)
+            scaleY(stretch.y);
+        // The margin beside or above and below the frame, in twips.
+        float marginX = kStageMiddle * (stretch.x - 1.0f);
+        float marginY = kStageMiddleY * (stretch.y - 1.0f);
+        if ((anchors & kAnchorLeft) != 0)
+            m.c -= marginX;
+        if ((anchors & kAnchorRight) != 0)
+            m.c += marginX;
+        if ((anchors & kAnchorTop) != 0)
+            m.f -= marginY;
+        if ((anchors & kAnchorBottom) != 0)
+            m.f += marginY;
+        return m;
+    }
+
+    // A leaf of the display traversal (a shape, an edit text, a button: r3 the character, its depth at +24): the
+    // last depth of its path.
+    void DisplayLeaf(PPCContext& ctx, uint8_t* base, PPCFunc* original)
+    {
+        State& state = t_state;
+        if (state.pieces.empty() || state.level < 1)
+        {
+            original(ctx, base);
+            return;
+        }
+        EnterPiece(state, mem::Load32(ctx.r3.u32 + kDisplayDepth));
+        original(ctx, base);
+        state.length--;
+    }
 
     // A shape's extent on the stage, in twips.
     struct Extent
@@ -280,9 +470,20 @@ namespace
     }
 }
 
-void game::widescreen::BeginShapes(std::string_view movie, const gpu::Stretch& stretch)
+void game::widescreen::BeginShapes(std::string_view movie, const gpu::Stretch& stretch, bool pieces)
 {
     t_state = {};
+    // A movie drawn whole (ROAN_MENU_FILL) goes by pieces or as it is: never by the shape rules below.
+    if (pieces)
+    {
+        for (const PieceRule& rule : kPieceRules)
+            if (rule.movie == movie)
+            {
+                t_state.pieces = rule.pieces;
+                t_state.stretch = stretch;
+            }
+        return;
+    }
     for (const Rule& rule : kRules)
         if (Matches(rule.movie, movie))
         {
@@ -303,10 +504,59 @@ bool game::widescreen::DrawingWideShape()
     return t_state.drawingWide;
 }
 
+// GFxSprite::Display (r3 the sprite, its depth at +24). Hooked, for a movie that goes by pieces, to follow the
+// depths of the characters being displayed: a child of _level0 is a root piece, its children the next depths.
+PPC_FUNC(GFX_SPRITE_DISPLAY)
+{
+    State& state = t_state;
+    if (state.pieces.empty())
+    {
+        ORIGINAL(GFX_SPRITE_DISPLAY)(ctx, base);
+        return;
+    }
+    bool piece = state.level >= 1;
+    if (piece)
+        EnterPiece(state, mem::Load32(ctx.r3.u32 + kDisplayDepth));
+    state.level++;
+    ORIGINAL(GFX_SPRITE_DISPLAY)(ctx, base);
+    state.level--;
+    if (piece)
+        state.length--;
+}
+
+PPC_FUNC(GFX_SHAPE_DISPLAY) { DisplayLeaf(ctx, base, ORIGINAL(GFX_SHAPE_DISPLAY)); }
+PPC_FUNC(GFX_TEXT_DISPLAY) { DisplayLeaf(ctx, base, ORIGINAL(GFX_TEXT_DISPLAY)); }
+PPC_FUNC(GFX_BUTTON_DISPLAY) { DisplayLeaf(ctx, base, ORIGINAL(GFX_BUTTON_DISPLAY)); }
+
 // The renderer's SetMatrix (825E8490; r3 the renderer, r4 the shape's matrix to the stage). Hooked to
-// keep the matrix of a movie with rules, which DrawIndexedTriList's hook measures the shape with.
+// keep the matrix of a movie with rules, which DrawIndexedTriList's hook measures the shape with; and for a
+// movie that goes by pieces, to move the matrix of a piece with anchors for this call (every draw of the
+// piece follows it), its draws over the whole picture.
 PPC_FUNC(GFX_RENDERER_SET_MATRIX)
 {
+    if (!t_state.pieces.empty())
+    {
+        const Piece* piece = CurrentPiece(t_state);
+        uint32_t m = ctx.r4.u32;
+        t_state.drawingWide = piece != nullptr && piece->anchors != 0 && m != 0;
+        if (!t_state.drawingWide)
+        {
+            ORIGINAL(GFX_RENDERER_SET_MATRIX)(ctx, base);
+            return;
+        }
+        float saved[6];
+        for (int i = 0; i < 6; i++)
+            saved[i] = LoadFloat(m + 4 * i);
+        Affine moved = Anchored({ saved[0], saved[1], saved[2], saved[3], saved[4], saved[5] }, piece->anchors,
+            t_state.stretch);
+        const float words[6] = { moved.a, moved.b, moved.c, moved.d, moved.e, moved.f };
+        for (int i = 0; i < 6; i++)
+            StoreFloat(m + 4 * i, words[i]);
+        ORIGINAL(GFX_RENDERER_SET_MATRIX)(ctx, base);
+        for (int i = 0; i < 6; i++)
+            StoreFloat(m + 4 * i, saved[i]);
+        return;
+    }
     if (t_state.rule != nullptr)
     {
         uint32_t m = ctx.r4.u32;

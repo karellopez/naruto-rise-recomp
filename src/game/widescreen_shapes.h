@@ -14,9 +14,10 @@
 namespace game::widescreen
 {
     // A movie is about to be drawn in the 16:9 frame at the middle of a picture stretched that much:
-    // until EndShapes, the shapes its rules choose are drawn over the whole picture instead. The thread
-    // that draws the movie only.
-    void BeginShapes(std::string_view movie, const gpu::Stretch& stretch);
+    // until EndShapes, the shapes its rules choose are drawn over the whole picture instead, and with
+    // `pieces` (ROAN_MENU_FILL) a movie that goes by pieces has the matrices of its anchored pieces moved. The
+    // thread that draws the movie only.
+    void BeginShapes(std::string_view movie, const gpu::Stretch& stretch, bool pieces = false);
     void EndShapes();
 
     // True while such a shape is drawn on this thread: the records it submits stay out of the frame's

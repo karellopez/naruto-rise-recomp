@@ -62,7 +62,9 @@ releases stay available until this one has its own.
   **32:9**, centred with bars where the window's shape differs. Wider than 16:9 (ultrawide, up to 32:9), the
   camera is widened and the picture shows more on the sides; taller (16:10 on the Steam Deck, down to 4:3), it
   shows more above and below at the same width (Vert+), with the full-screen effects over the whole picture and
-  the HUD against the top and bottom edges. The menus, dialogues, videos and HUD keep their shape.
+  the HUD against the top and bottom edges. The menus, dialogues, videos and HUD keep their shape; the title,
+  the menus and the loading screens fill the picture as the previous port's do: their own art around the 16:9
+  stage, their backgrounds enlarged alike on both axes to cover it, some pieces moved to its edges.
 - **Resolution**: the height of the picture the game is drawn at (720p, 800p, 1080p, 1440p, 4K, or any height
   from 360 to 4320), its width following the aspect ratio (800p at 16:10 is 1280×800), or **auto**: the size the
   picture is shown at in the window. The picture is reduced to the window by area averaging.
@@ -224,6 +226,9 @@ picture then holds for a refresh and jumps a refresh a few frames later (a step 
 when the camera moves fast); by default the picture's time catches up over a few frames and follows a frame rate
 the game keeps below the setting, and takes the real time only past a frame and a half (a hitch, a load) (for
 comparisons).
+`ROAN_MENU_FILL=0` keeps the title, the menus and the loading screens in the 16:9 frame of a wider or taller
+picture (bars around them), and the pause and save menus' bands and paper spread over it, as before; by default
+they fill the picture as the previous port's do, nothing stretched (for comparisons).
 `ROAN_MENU_FRAME_RATE=0` shows the title, the menus and the loading screens (the frames without the game's fixed
 step) at the game's own 30 FPS, as before; by default they are paced at `video.frame_rate`, the game measuring the
 time of each frame as it does at its own rate (for comparisons).
@@ -311,8 +316,8 @@ Windows. Known gaps:
 - **Linux** builds and runs, but has only been tested without a renderer so far; Vulkan on a native Linux
   install, controllers and audio there are next.
 - **Vulkan** has only been tested on AMD's driver.
-- **Taller screens**: the title, the main menu and the fight setup menus keep 16:9 with bars above and below;
-  the dialogue box, the mini-games' prompts and the save icon stay in the 16:9 band; and a save's thumbnail
+- **Taller screens**: the dialogue box, the mini-games' prompts and the save icon stay in the 16:9 band; the
+  side bands of the pause and save menus keep their 16:9 height (as in the previous port); and a save's thumbnail
   taken in a tall window is squeezed, as in a wide one.
 - **Ultrawide**: some HUD elements of the open world stay centered instead of at the screen's edges, and a
   save's thumbnail taken in a wide window is squeezed.

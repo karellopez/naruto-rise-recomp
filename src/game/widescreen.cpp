@@ -22,6 +22,8 @@
 #include <atomic>
 #include <bit>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,6 +55,8 @@ namespace
         Stretched, // over the whole picture, as wide and tall as the present makes it
         Top,       // a tall picture's: as Centered, in a 16:9 frame against the picture's top edge
         Bottom,    // likewise, against its bottom edge
+        Open,      // as Centered, without the frame's clip: the art the movie has past its stage shows around it
+        OpenLeft,  // as Open, its frame against the picture's left edge (a wide picture's; the middle of a tall one)
     };
 
     // A movie by its name in lower case with backslashes; a final '*' stands for any ending.
@@ -124,6 +128,41 @@ namespace
         { "hud53", Shape::Top },
         { "controlpanel", Shape::Top },
         { "minimap", Shape::Bottom },
+    };
+
+    // ROAN_MENU_FILL (default on; =0: as before): the movies of the title, the menus and the loading screens in a
+    // picture wider or taller than 16:9, as the previous port (ReXGlue) shows them, nothing stretched: their art
+    // past the stage around the 16:9 frame, the backgrounds enlarged alike on both axes to cover the picture and
+    // some pieces moved to its edges (widescreen_shapes.cpp), the menus' panels against the left edge of a wide
+    // picture.
+    bool MenuFill()
+    {
+        static const bool on = [] {
+            const char* value = std::getenv("ROAN_MENU_FILL");
+            return value == nullptr || std::strcmp(value, "0") != 0;
+        }();
+        return on;
+    }
+
+    constexpr Rule kFillRules[] = {
+        { "menu\\loadingnoloc", Shape::Open },
+        { "menu\\pressstart", Shape::Open },
+        { "menu\\mainmenu_background", Shape::Open },
+        { "menu\\menu", Shape::OpenLeft },
+        { "menu\\menu_singleplayer", Shape::OpenLeft },
+        { "menu\\menu_fightmode", Shape::OpenLeft },
+        { "menu\\menu_fightoptionmenu", Shape::OpenLeft },
+        { "menu\\menu_playerselection", Shape::OpenLeft },
+        { "menu\\menu_characterselection", Shape::Open },
+        { "menu\\menu_arenaselection", Shape::Open },
+        { "menu\\genericwindow", Shape::Open },
+        { "loading_*", Shape::Open },
+        // The pause menu, the saves and the game's options over their paper: legacy shows their bands' and
+        // paper's own art past the stage, and the paper's plain fill over the picture.
+        { "menu\\menu_ingamebackground", Shape::Open },
+        { "menu\\menu_pause", Shape::Open },
+        { "menu\\menu_savegame", Shape::Open },
+        { "menu\\menu_option", Shape::Open },
     };
 
     // The HUD with the portrait and the bars, on a band that runs to the edge of the screen. The open
@@ -259,6 +298,10 @@ namespace
     Shape ShapeOf(std::string_view movie, const gpu::Stretch& stretch)
     {
         bool tall = stretch.y > 1.0f;
+        if (MenuFill())
+            for (const Rule& rule : kFillRules)
+                if (Matches(rule, movie))
+                    return rule.shape;
         if (tall)
             for (const Rule& rule : kTallRules)
                 if (Matches(rule, movie))
@@ -429,6 +472,17 @@ PPC_FUNC(JADE_INTERFACE_MOVIE_DRAW)
         gpu::DrawClip clip = ClipOf(frame);
         game::widescreen::BeginShapes(movie, stretch);
         DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_MOVIE_DRAW), frame, false, &clip);
+        game::widescreen::EndShapes();
+        break;
+    }
+    case Shape::Open:
+    case Shape::OpenLeft:
+    {
+        Frame frame = NarrowFrame(stretch, 0.5f);
+        if (shape == Shape::OpenLeft)
+            frame.left = 0.0f;
+        game::widescreen::BeginShapes(movie, stretch, true);
+        DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_MOVIE_DRAW), frame);
         game::widescreen::EndShapes();
         break;
     }

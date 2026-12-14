@@ -95,6 +95,14 @@
 #define GFX_SET_VIEWPORT sub_821E13B0  // GFxMovieRoot::SetViewport (r3 movie, r4 the GViewport), vtable +80
 #define GFX_MOVIE_DESTROY sub_821E2E70 // ~GFxMovieRoot (r3 movie), from the deleting destructor at vtable +0
 
+// GFx's display traversal (widescreen_shapes.cpp, as the previous port's widescreen/game_hooks.cpp): each
+// character's Display, r3 the character, its depth in its parent's display list at +24. A sprite displays its
+// children in turn; the root sprite of a movie (_level0) is the first a movie's display reaches.
+#define GFX_SPRITE_DISPLAY sub_821F4CE8 // GFxSprite::Display (vtable 82008BD8, +76)
+#define GFX_SHAPE_DISPLAY sub_82206740  // a shape's Display (GFxGenericCharacter)
+#define GFX_TEXT_DISPLAY sub_821B9750   // an edit text's Display
+#define GFX_BUTTON_DISPLAY sub_821FDFF8 // a button's Display
+
 // The game's GFx renderer (vtable 82085798, built by 825E8778; widescreen_shapes.cpp,
 // docs/development/plans/wide-interface/study.md): GFx draws every movie through it, shape by shape.
 #define GFX_RENDERER_SET_MATRIX sub_825E8490   // SetMatrix (r3 renderer, r4 the shape's 2x3 matrix to the stage, in twips), vtable +20
