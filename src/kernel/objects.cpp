@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -45,6 +47,28 @@ namespace kernel
     // One lock and one condition variable for all dispatcher state: simple and correct.
     static std::mutex g_dispatchMutex;
     static std::condition_variable g_dispatchCv;
+
+    // The title takes and gives back a mutant around each step of some of its long loops (a tick at the
+    // entrance of Konoha's main street). Each of those waits read the clock for a deadline an infinite wait
+    // does not have, and each release woke every thread blocked in any wait, to look at its objects and
+    // sleep again. Now an infinite wait reads no clock, and a signal wakes the waits only when one is blocked on
+    // that object (each blocked wait counts itself on its objects, under the dispatcher lock, so none is
+    // missed). ROAN_PERF_WAIT=0: as before.
+    static bool LeanWaits()
+    {
+        static const bool on = [] {
+            const char* value = std::getenv("ROAN_PERF_WAIT");
+            return value == nullptr || std::strcmp(value, "0") != 0;
+        }();
+        return on;
+    }
+
+    // Wakes the blocked waits after a signal of the object. Under g_dispatchMutex.
+    static void WakeWaiters(const KernelObject& object)
+    {
+        if (!LeanWaits() || object.waiters != 0)
+            g_dispatchCv.notify_all();
+    }
 
     uint32_t CreateHandle(ObjectPtr object)
     {
@@ -224,7 +248,9 @@ namespace kernel
     uint32_t WaitTimeout(const ObjectPtr* objects, uint32_t count, bool waitAll, int64_t timeout100ns, bool infinite)
     {
         GuestThread* thread = CurrentThread();
-        auto deadline = std::chrono::steady_clock::now() + std::chrono::nanoseconds(timeout100ns * 100);
+        auto deadline = infinite && LeanWaits()
+            ? std::chrono::steady_clock::time_point::max()
+            : std::chrono::steady_clock::now() + std::chrono::nanoseconds(timeout100ns * 100);
 
         std::unique_lock lock(g_dispatchMutex);
         while (true)
@@ -257,10 +283,17 @@ namespace kernel
                 }
             }
 
+            for (uint32_t i = 0; i < count; i++)
+                objects[i]->waiters++;
+            bool timedOut = false;
             if (infinite)
                 g_dispatchCv.wait(lock);
-            else if (g_dispatchCv.wait_until(lock, deadline) == std::cv_status::timeout &&
-                     std::chrono::steady_clock::now() >= deadline)
+            else
+                timedOut = g_dispatchCv.wait_until(lock, deadline) == std::cv_status::timeout &&
+                    std::chrono::steady_clock::now() >= deadline;
+            for (uint32_t i = 0; i < count; i++)
+                objects[i]->waiters--;
+            if (timedOut)
                 return X_STATUS_TIMEOUT;
         }
     }
@@ -284,7 +317,7 @@ namespace kernel
         int32_t previous = object->signalState;
         object->signalState = 1;
         StoreSignalState(object);
-        g_dispatchCv.notify_all();
+        WakeWaiters(*object);
         return previous;
     }
 
@@ -314,7 +347,7 @@ namespace kernel
             return -1;
         object->signalState += count;
         StoreSignalState(object);
-        g_dispatchCv.notify_all();
+        WakeWaiters(*object);
         return previous;
     }
 
@@ -329,7 +362,7 @@ namespace kernel
         {
             object->owner = nullptr;
             object->signalState = 1;
-            g_dispatchCv.notify_all();
+            WakeWaiters(*object);
         }
         return true;
     }
@@ -339,6 +372,6 @@ namespace kernel
         std::lock_guard lock(g_dispatchMutex);
         object->signalState = 1;
         StoreSignalState(object);
-        g_dispatchCv.notify_all();
+        WakeWaiters(*object);
     }
 }

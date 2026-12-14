@@ -131,6 +131,7 @@ namespace kernel
         int32_t limit = 0;       // semaphores
         GuestThread* owner = nullptr; // mutants
         int32_t recursion = 0;
+        uint32_t waiters = 0; // the waits blocked on it now (objects.cpp, under its dispatcher lock)
     };
 
     using ObjectPtr = std::shared_ptr<KernelObject>;
