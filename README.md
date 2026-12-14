@@ -209,6 +209,12 @@ a free mutant or one the thread owns, and the owner's release, take no lock (for
 `ROAN_PERF_DYNAMIC=0` bakes the cull mode, the depth bias and the depth and stencil state into the pipelines, as
 before; by default the draws set them on the command list, so that draws which differ only there share a pipeline
 (Vulkan with VK_EXT_extended_dynamic_state 1 and 2; for comparisons).
+`ROAN_SMOOTH_PACING=0` lets a frame shown above the game's own rate (`video.frame_rate` 31 to 240) that is more than
+half a frame late or early take the real time for its picture, as before: when a frame misses a vertical blank the
+picture then holds for a refresh and jumps a refresh a few frames later (a step back and forth, seen as a vibration
+when the camera moves fast); by default the picture's time catches up over a few frames and follows a frame rate
+the game keeps below the setting, and takes the real time only past a frame and a half (a hitch, a load) (for
+comparisons).
 `ROAN_PERF_LIBRARIES=0` makes the whole pipeline of a draw that has none ready at the draw, as before (a hitch of
 10 to 40 ms each on a first visit); by default the vertex and pixel shaders of the shader cache are made into
 pipeline libraries in the background ahead of the draws (kept in the pipeline cache), and such a draw links its

@@ -25,6 +25,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 
 namespace game::interpolation::clock
@@ -41,6 +42,19 @@ namespace game::interpolation::clock
         // The image time may run this many periods ahead of the last tick before the excess is dropped.
         constexpr double kMaxBehind = 2.0;
         constexpr double kReportSeconds = 10.0;
+        // The pace of the image time (ROAN_SMOOTH_PACING), in frames of 1 / rate. A frame within kOnSchedule of its
+        // slot is on schedule (the slot is its time, as before). One further off moves the image time towards the
+        // real time by kPhaseGain of the excess, at most kMaxSlew in one frame, and the frames' period by kRateGain
+        // of it (a frame rate the frames keep below or above the setting, kMaxRateDown to kMaxRateUp), so that the
+        // image time follows the frames without a jump. One more than kResync off (a hitch, a load) takes the real
+        // time, as every frame more than half a frame off did before.
+        constexpr double kOnSchedule = 0.15;
+        constexpr double kPhaseGain = 0.25;
+        constexpr double kMaxSlew = 0.25;
+        constexpr double kRateGain = 0.02;
+        constexpr double kMaxRateDown = 0.5;
+        constexpr double kMaxRateUp = 3.0;
+        constexpr double kResync = 1.5;
 
         // Main thread state.
         Frame g_frame;
@@ -48,6 +62,7 @@ namespace game::interpolation::clock
         bool g_started = false;  // the gate's timeline runs
         double g_frameTime = 0;  // image time of this iteration's frame, seconds since g_origin
         double g_tickTime = 0;   // image time of the last tick
+        double g_paceRate = 0;   // ROAN_SMOOTH_PACING: the period the frames keep beyond 1 / rate, seconds
         uint32_t g_pace = ~0u;   // the rate given to the limiter (0: the title's interval)
         int64_t g_frequency = 0, g_origin = 0;
 
@@ -56,7 +71,9 @@ namespace game::interpolation::clock
         {
             double start = 0;
             uint64_t iterations = 0, ticks = 0;
-            uint64_t resyncs = 0;       // frames more than half a frame off their slot
+            uint64_t resyncs = 0;       // frames that took the real time (more than half a frame off their slot,
+                                        // or kResync frames with ROAN_SMOOTH_PACING)
+            uint64_t paced = 0;         // ROAN_SMOOTH_PACING: frames moved towards the real time
             uint64_t drops = 0;         // iterations whose image time ran more than kMaxBehind periods ahead
             double dropped = 0;         // the image time dropped, seconds
             uint64_t noViewBlock = 0;   // iterations without a tick or a view block
@@ -74,6 +91,19 @@ namespace game::interpolation::clock
         int64_t g_rate = -1;     // video.frame_rate, read once, then RequestRate's; 0: off
         constexpr int64_t kNoRequest = -1;
         std::atomic<int64_t> g_requestedRate{ kNoRequest };
+
+        // Whether the image time follows the frames without jumps (ROAN_SMOOTH_PACING, default on).
+        bool SmoothPacing()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_SMOOTH_PACING");
+                bool enabled = value == nullptr || std::strcmp(value, "0") != 0;
+                if (!enabled)
+                    Log("clock: a frame more than half a frame off its slot takes the real time (ROAN_SMOOTH_PACING=0)");
+                return enabled;
+            }();
+            return on;
+        }
 
         double Seconds()
         {
@@ -174,8 +204,8 @@ namespace game::interpolation::clock
             Log("clock: %.1f s: %.2f iterations/s, %.2f ticks/s, simulated %.4f s/s, view %.4f s/s in %llu view blocks "
                 "(%llu foreign dt), image time scopes %llu (tick %llu, waited %llu), render thread reads %llu "
                 "(waited %llu, overlaps %llu), "
-                "game time %.4f s/s, sector switches %.3f per tick, resyncs %llu, drops %llu (%.1f ms), without a "
-                "view block %llu; gate %s, period %.6f s, pace %u",
+                "game time %.4f s/s, sector switches %.3f per tick, resyncs %llu, paced %llu (%.3f ms a frame), drops %llu "
+                "(%.1f ms), without a view block %llu; gate %s, period %.6f s, pace %u",
                 seconds, double(w.iterations) / seconds, double(w.ticks) / seconds, w.simulated / seconds,
                 view.viewSeconds / seconds, (unsigned long long)view.viewBlocks, (unsigned long long)view.foreign,
                 (unsigned long long)view.imageScopes, (unsigned long long)view.tickScopes,
@@ -183,7 +213,8 @@ namespace game::interpolation::clock
                 (unsigned long long)view.renderWaits, (unsigned long long)view.renderOverlaps,
                 double(int64_t(gameTime - w.gameTime)) * 1e-6 / seconds,
                 w.ticks != 0 ? double(switches) / double(w.ticks) : 0.0, (unsigned long long)w.resyncs,
-                (unsigned long long)w.drops, w.dropped * 1e3, (unsigned long long)w.noViewBlock,
+                (unsigned long long)w.paced, g_paceRate * 1e3, (unsigned long long)w.drops, w.dropped * 1e3,
+                (unsigned long long)w.noViewBlock,
                 g_frame.gate ? "on" : "off", g_frame.period, g_pace);
             if (view.viewBlocks != 0)
                 ReportTransforms(seconds);
@@ -231,8 +262,33 @@ namespace game::interpolation::clock
                     g_started = true;
                     g_frameTime = now;
                     g_tickTime = now - double(period);
+                    g_paceRate = 0;
                     g_frame.ticks = 0;
                     g_frame.timeline++;
+                }
+                else if (SmoothPacing())
+                {
+                    // A frame's slot is the last one's time plus a frame (and the period the frames keep). A
+                    // frame that misses its vertical blank is shown a refresh late while the frames after it are
+                    // already on their way: taking the real time at a later frame would move the picture a
+                    // refresh at once after the one it held (a step back and forth). The image time catches up
+                    // over a few frames instead.
+                    double slot = g_frameTime + step + g_paceRate;
+                    double off = now - slot;
+                    if (std::fabs(off) > kResync * step)
+                    {
+                        g_frameTime = now;
+                        g_paceRate = 0;
+                        g_window.resyncs++;
+                    }
+                    else
+                    {
+                        double beyond = std::copysign(std::max(0.0, std::fabs(off) - kOnSchedule * step), off);
+                        g_paceRate = std::clamp(g_paceRate + kRateGain * beyond, -kMaxRateDown * step, kMaxRateUp * step);
+                        g_frameTime = slot + std::clamp(kPhaseGain * beyond, -kMaxSlew * step, kMaxSlew * step);
+                        if (beyond != 0.0)
+                            g_window.paced++;
+                    }
                 }
                 else
                 {
