@@ -67,15 +67,15 @@ namespace gpu
         // follow it: each change of scale or sample count makes the surfaces again.
         constexpr auto kShapeSettle = std::chrono::milliseconds(300);
 
-        // The scale of the resolution scale asked for in a picture stretched that much wider than
-        // 16:9 (gpu::WideStretch), each axis lowered so that the largest surface fits the device's
-        // textures.
-        Scale ChooseScale(float resolutionScale, float stretch, const plume::RenderDevice& device)
+        // The scale of the resolution scale asked for in a picture stretched that much wider or
+        // taller than 16:9 (gpu::PictureStretch), each axis lowered so that the largest surface fits
+        // the device's textures.
+        Scale ChooseScale(float resolutionScale, Stretch stretch, const plume::RenderDevice& device)
         {
             float largest = float(device.getCapabilities().maxTextureSize);
-            float x = std::min(resolutionScale * stretch, largest / kVideoWidth);
-            float y = std::min(resolutionScale, largest / kVideoHeight);
-            if (x < resolutionScale * stretch || y < resolutionScale)
+            float x = std::min(resolutionScale * stretch.x, largest / kVideoWidth);
+            float y = std::min(resolutionScale * stretch.y, largest / kVideoHeight);
+            if (x < resolutionScale * stretch.x || y < resolutionScale * stretch.y)
                 Log("gpu: the resolution scale makes textures larger than the device's %.0f; lowered", double(largest));
             Scale scale(x, y);
             Log("gpu: internal resolution %ux%u (scale %g x %g)", scale.Width(kVideoWidth), scale.Height(kVideoHeight),
@@ -210,13 +210,13 @@ namespace gpu
         std::unique_ptr<FrameRecorder> recorder; // Settings::recordFrames
         Renderer::BeforePost beforePost;
 
-        // What the targets are made for (owner thread): the vertical resolution scale and the stretch
-        // of the picture (gpu::WideStretch), the horizontal one being their product, and the sample
-        // count asked for (Settings::msaa).
+        // What the targets are made for (owner thread): the resolution scale and the stretch of the
+        // picture (gpu::PictureStretch), each axis' scale being their product, and the sample count
+        // asked for (Settings::msaa).
         struct TargetMode
         {
             float factor = 1.0f;
-            float stretch = 1.0f;
+            Stretch stretch;
             uint32_t msaa = 0;
             bool operator==(const TargetMode&) const = default;
         };
@@ -228,12 +228,12 @@ namespace gpu
         TargetMode mode;
         std::optional<TargetMode> pendingMode;
         std::chrono::steady_clock::time_point pendingSince;
-        std::atomic<float> verticalScale{ 1.0f }; // the targets' Scale::Y, for Renderer::VerticalScale
+        std::atomic<float> unstretchedScale{ 1.0f }; // the smaller of the targets' axes, for Renderer::UnstretchedScale
 
         // The mode the window and the settings ask for: the settings' factor, or with auto the height
-        // the picture of that stretch is shown at in the window (Presenter::Shown) over the title's,
-        // from 1 to 4. A window without an area keeps the current factor.
-        TargetMode WantedMode(float stretch) const
+        // the picture of that stretch is shown at in the window (Presenter::Shown) over the title's
+        // stretched by it, from 1 to 4. A window without an area keeps the current factor.
+        TargetMode WantedMode(Stretch stretch) const
         {
             TargetMode wanted{ resolutionScale, stretch, msaa };
             if (resolutionScale != Settings::kAutoResolutionScale)
@@ -244,7 +244,7 @@ namespace gpu
                 wanted.factor = mode.factor;
                 return wanted;
             }
-            wanted.factor = std::clamp(float(shown.height) / kVideoHeight, Settings::kMinResolutionScale,
+            wanted.factor = std::clamp(float(shown.height) / (kVideoHeight * stretch.y), Settings::kMinResolutionScale,
                 Settings::kMaxResolutionScale);
             return wanted;
         }
@@ -252,7 +252,7 @@ namespace gpu
         // After a present: once another mode has been asked for for kShapeSettle (a resize drags the
         // window through many sizes, the settings page steps through the choices between), the
         // targets and the draws are made in it from the next frame on.
-        void AfterPresent(float stretch)
+        void AfterPresent(Stretch stretch)
         {
             TargetMode wanted = WantedMode(stretch);
             if (wanted == mode)
@@ -276,7 +276,7 @@ namespace gpu
                 Scale scale = ChooseScale(wanted.factor, wanted.stretch, context->Device());
                 targets->SetScale(scale);
                 draws->SetScale(scale);
-                verticalScale = scale.Y();
+                unstretchedScale = std::min(scale.X(), scale.Y());
             }
             mode = wanted;
             pendingMode.reset();
@@ -404,9 +404,9 @@ namespace gpu
             return nullptr;
         impl->resolutionScale = settings.resolutionScale;
         impl->msaa = settings.msaa;
-        impl->mode = impl->WantedMode(1.0f);
+        impl->mode = impl->WantedMode(Stretch{});
         const Scale scale = ChooseScale(impl->mode.factor, impl->mode.stretch, impl->context->Device());
-        impl->verticalScale = scale.Y();
+        impl->unstretchedScale = std::min(scale.X(), scale.Y());
         const SampleCounts samples = ChooseSampleCounts(impl->mode.msaa, impl->context->Device());
         impl->descriptors = std::make_unique<Descriptors>(*impl->context);
         impl->passes = std::make_unique<Passes>(*impl->context, Presenter::kFormat);
@@ -533,7 +533,7 @@ namespace gpu
         return result.get();
     }
 
-    uint64_t Renderer::Present(uint32_t frontAddress, float stretch, uint32_t vblanks, uint32_t refreshMillihertz)
+    uint64_t Renderer::Present(uint32_t frontAddress, Stretch stretch, uint32_t vblanks, uint32_t refreshMillihertz)
     {
         impl_->Record([&](FrameRecorder& recorder) { recorder.Present(frontAddress); });
         uint64_t present = impl_->presentsPosted.fetch_add(1) + 1;
@@ -573,9 +573,9 @@ namespace gpu
         return impl_->displayPaces;
     }
 
-    float Renderer::VerticalScale() const
+    float Renderer::UnstretchedScale() const
     {
-        return impl_->verticalScale.load(std::memory_order_relaxed);
+        return impl_->unstretchedScale.load(std::memory_order_relaxed);
     }
 
     void Renderer::SetVSync(bool vsync)

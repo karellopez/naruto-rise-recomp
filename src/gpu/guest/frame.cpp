@@ -185,10 +185,10 @@ namespace gpu
         uint32_t rate = g_paceRate.load(std::memory_order_relaxed);
         uint32_t vblanks = VblankInterval(device != 0 ? mem::Load32(device + guest::dev::kPresentInterval) : 1);
         uint64_t present = g_renderer
-            ? g_renderer->Present(front.address, WideStretch(), rate != 0 ? 0 : vblanks, host::DisplayRefreshMillihertz())
+            ? g_renderer->Present(front.address, PictureStretch(), rate != 0 ? 0 : vblanks, host::DisplayRefreshMillihertz())
             : 0;
         if (g_renderer)
-            g_renderScale.store(g_renderer->VerticalScale(), std::memory_order_relaxed);
+            g_renderScale.store(g_renderer->UnstretchedScale(), std::memory_order_relaxed);
         guest::EndTextureFrame();
         guest::EndBufferFrame();
         guest::EndWatchFrame();
@@ -207,13 +207,19 @@ namespace gpu
         return g_renderScale.load(std::memory_order_relaxed);
     }
 
-    float WideStretch()
+    Stretch PictureStretch()
     {
         uint32_t width = 0, height = 0;
-        if (!::settings::Ultrawide() || !host::WindowPixelSize(width, height))
-            return 1.0f;
-        // The window's width over the width of a 16:9 picture of its height.
-        float stretch = float(width) * 9.0f / (float(height) * 16.0f);
-        return stretch < kMinWideStretch ? 1.0f : std::min(stretch, kMaxWideStretch);
+        if (!host::WindowPixelSize(width, height))
+            return {};
+        // The window's width over the width of a 16:9 picture of its height, and its height over the
+        // height of a 16:9 picture of its width.
+        float wide = float(width) * 9.0f / (float(height) * 16.0f);
+        float tall = float(height) * 16.0f / (float(width) * 9.0f);
+        if (wide >= kMinWideStretch && ::settings::Ultrawide())
+            return { std::min(wide, kMaxWideStretch), 1.0f };
+        if (tall >= kMinTallStretch && ::settings::FillTaller())
+            return { 1.0f, std::min(tall, kMaxTallStretch) };
+        return {};
     }
 }

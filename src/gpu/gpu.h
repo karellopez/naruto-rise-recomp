@@ -24,30 +24,47 @@ namespace gpu
     // interpolation); any thread, read by the next Swap.
     void SetPaceRate(uint32_t rate);
 
+    // How many times wider (x) and taller (y) than its own 16:9 the guest's frame is shown. At most
+    // one of the two is above 1: x in a window wider than 16:9, y in a taller one.
+    struct Stretch
+    {
+        float x = 1.0f;
+        float y = 1.0f;
+
+        bool operator==(const Stretch&) const = default;
+    };
     // The narrowest wide picture, so that a window a few pixels off 16:9 stays 16:9, and the widest:
     // 32:9, twice the guest's 16:9.
     constexpr float kMinWideStretch = 1.01f;
     constexpr float kMaxWideStretch = 2.0f;
-    // How many times wider than its own 16:9 the guest's frame is shown: the window's shape over 16:9
-    // from kMinWideStretch to kMaxWideStretch, and 1 for a narrower window, no window or the setting
-    // video.ultrawide off. The guest always renders 1280x720: the Swap stretches the front buffer by
-    // this, and the game squeezes what it draws by the same amount (game/widescreen.cpp). Any thread.
-    float WideStretch();
-    // The vertical scale of the internal resolution the frames are drawn at, over the guest's 1280x720
-    // (Renderer::VerticalScale), as of the last Swap; 1 before the first and without a renderer. It
-    // changes once a change of the window or of the setting has settled. Any thread.
+    // The same for a window taller than 16:9: the tallest is 4:3, 4/3 of the guest's 16:9 height
+    // (16:10, the Steam Deck's screen, is 10/9).
+    constexpr float kMinTallStretch = 1.01f;
+    constexpr float kMaxTallStretch = 4.0f / 3.0f;
+    // The stretch of the guest's frame: the window's shape over 16:9, wider from kMinWideStretch to
+    // kMaxWideStretch with the setting video.ultrawide on, taller from kMinTallStretch to
+    // kMaxTallStretch with video.fill_taller on; none for a window closer to 16:9, no window, or the
+    // setting off. The guest always renders 1280x720: the Swap stretches the front buffer by this,
+    // and the game squeezes what it draws by the same amount (game/widescreen.cpp). Any thread.
+    Stretch PictureStretch();
+    // The scale of the internal resolution the frames are drawn at, over the guest's 1280x720, on the
+    // axis the picture is not stretched along (Renderer::UnstretchedScale), as of the last Swap; 1
+    // before the first and without a renderer. It changes once a change of the window or of the
+    // setting has settled. Any thread.
     float RenderScale();
-    // A span of a viewport's width, as shares of it from its left side.
+    // A part of a viewport, as shares of its width from its left side and of its height from its top.
     struct DrawClip
     {
         float left = 0.0f;
         float right = 1.0f;
+        float top = 0.0f;
+        float bottom = 1.0f;
 
         bool operator==(const DrawClip&) const = default;
     };
-    // Clips the draws the calling thread makes from now on to a span of their viewport's width (the
-    // whole of it at the start), on top of the title's own scissor. For the interface items the game
-    // squeezes into a 16:9 frame of a wide picture (game/widescreen.cpp), whose art runs past that frame.
+    // Clips the draws the calling thread makes from now on to a part of their viewport (the whole of
+    // it at the start), on top of the title's own scissor. For the interface items the game squeezes
+    // into a 16:9 frame of a wide or tall picture (game/widescreen.cpp), whose art runs past that frame.
     void SetDrawClip(const DrawClip& clip);
 
     // MmFreePhysicalMemory, before the memory is freed: releases the host textures of that memory.

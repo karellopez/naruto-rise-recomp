@@ -106,6 +106,8 @@ namespace settings
     bool TransparencyAa();
     // video.ultrawide: a window wider than 16:9 is filled.
     bool Ultrawide();
+    // video.fill_taller: a window taller than 16:9 is filled.
+    bool FillTaller();
     // video.image_fit.
     ImageFit GetImageFit();
 
@@ -150,6 +152,7 @@ namespace settings
         Anisotropy,
         TransparencyAa,
         Ultrawide,
+        FillTaller,
         ImageFit,
         Volume,
         AudioDevice,
@@ -179,6 +182,7 @@ namespace settings
     void SetAnisotropy(uint32_t anisotropy);
     void SetTransparencyAa(bool on);
     void SetUltrawide(bool on);
+    void SetFillTaller(bool on);
     void SetImageFit(ImageFit fit);
     Language StoredGameLanguage();
     void SetGameLanguage(Language language);

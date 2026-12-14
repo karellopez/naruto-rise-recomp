@@ -95,7 +95,7 @@ namespace gpu::guest
         constexpr uint32_t kClipDisable = 0x10000;
         constexpr uint32_t kClipCullOnly = 0x20000;
 
-        // The span of the viewport's width the thread's draws are clipped to (SetDrawClip).
+        // The part of the viewport the thread's draws are clipped to (SetDrawClip).
         thread_local DrawClip t_clip;
 
         struct DrawCall
@@ -530,10 +530,15 @@ namespace gpu::guest
                     int32_t(mem::Load32(devAddress + dev::kScissor + 8)), int32_t(mem::Load32(devAddress + dev::kScissor + 12)) };
             else
                 op.scissor = { 0, 0, INT32_MAX, INT32_MAX };
-            if (t_clip != DrawClip{})
+            if (t_clip.left != 0.0f || t_clip.right != 1.0f)
             {
                 op.scissor.left = std::max(op.scissor.left, int32_t(std::lround(op.viewport[0] + width * t_clip.left)));
                 op.scissor.right = std::min(op.scissor.right, int32_t(std::lround(op.viewport[0] + width * t_clip.right)));
+            }
+            if (t_clip.top != 0.0f || t_clip.bottom != 1.0f)
+            {
+                op.scissor.top = std::max(op.scissor.top, int32_t(std::lround(op.viewport[1] + height * t_clip.top)));
+                op.scissor.bottom = std::min(op.scissor.bottom, int32_t(std::lround(op.viewport[1] + height * t_clip.bottom)));
             }
             return true;
         }

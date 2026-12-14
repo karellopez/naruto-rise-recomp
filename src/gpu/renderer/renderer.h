@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "gpu/gpu.h"
 #include "gpu/textures/layout.h"
 
 #include <algorithm>
@@ -453,25 +454,27 @@ namespace gpu
         // nothing (or a depth surface) was resolved there.
         bool ReadResolved(uint32_t address, ResolvedImage& image);
 
-        // Presents the texture resolved at the given GPU address, shown stretch times wider than its
-        // own shape (1: as it is) and fitted to the window (black when nothing was resolved there),
-        // with the host UI's newest frame over it (gpu/ui.h). Once the stretch has settled at a new
-        // value, the frames after it are rendered that much wider (the internal resolution's
-        // horizontal scale), so that the picture keeps the window's density.
+        // Presents the texture resolved at the given GPU address, shown stretch.x times wider and
+        // stretch.y times taller than its own shape (1: as it is) and fitted to the window (black when
+        // nothing was resolved there), with the host UI's newest frame over it (gpu/ui.h). Once the
+        // stretch has settled at a new value, the frames after it are rendered that much wider or
+        // taller (the internal resolution's scale on that axis), so that the picture keeps the
+        // window's density.
         // When the display can pace (vsync on, a window with an area, refreshMillihertz within 1 Hz
         // of a multiple of 60 Hz) and vblanks != 0, the image is held for vblanks vertical blanks of
         // 60 Hz after the previous one; otherwise it is presented at once. Returns the number to pass
         // to WaitPresented, 0 when the owner is stopping.
-        uint64_t Present(uint32_t frontAddress, float stretch, uint32_t vblanks, uint32_t refreshMillihertz);
+        uint64_t Present(uint32_t frontAddress, Stretch stretch, uint32_t vblanks, uint32_t refreshMillihertz);
         // Blocks until the present is handed to the swap chain, which for a paced present is once the
         // previous image is on screen. True when the display paced it. Any thread.
         bool WaitPresented(uint64_t present);
         // Whether the display paced the last present: a hint for the caller to wait for the next one
         // instead of pacing itself. Any thread.
         bool DisplayPaces() const;
-        // The vertical scale of the internal resolution the frames are drawn at now (Scale::Y; the
-        // horizontal one is it times the wide stretch). It changes between frames. Any thread.
-        float VerticalScale() const;
+        // The scale of the internal resolution the frames are drawn at now on the axis the picture is
+        // not stretched along (Scale::Y in a wide picture, whose Scale::X is it times the stretch, and
+        // Scale::X in a tall one): the smaller of the two. It changes between frames. Any thread.
+        float UnstretchedScale() const;
         // The ramp the presents posted after it map the front buffer through.
         void SetGammaRamp(const GammaRamp& ramp);
         // Whether the presents posted after it wait for the vertical blank (video.vsync).

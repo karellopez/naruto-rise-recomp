@@ -62,6 +62,10 @@ releases stay available until this one has its own.
   picture is shown at in the window. The picture is reduced to the window by area averaging.
 - **Ultrawide up to 32:9**: a window wider than 16:9 is filled at its own width, with the camera widened and
   the menus, dialogues, videos and HUD kept in shape (or 16:9 with bars, if you prefer).
+- **Taller screens down to 4:3** (16:10 on the Steam Deck): a window taller than 16:9 is filled at its own
+  height, with the camera showing more above and below at the same width (Vert+), the full-screen effects
+  over the whole picture, the HUD against the top and bottom edges, and the menus and videos kept in shape
+  (or 16:9 with bars, if you prefer).
 - **Anti-aliasing**: the game's own 2× and 4× MSAA, or off, 2×, 4× or 8× in its place; **transparency
   anti-aliasing** for the cut-out edges of leaves, grass and hair.
 - **Anisotropic filtering** up to 16× on the game's textures.
@@ -158,6 +162,7 @@ in the port menu. An environment variable overrides a setting for one run withou
 | `video.anisotropy` | `ROAN_ANISOTROPY` | `"game"`, `1` (off), `2`, `4`, `8`, `16` |
 | `video.transparency_aa` | `ROAN_TRANSPARENCY_AA` | `false`, `true` |
 | `video.ultrawide` | `ROAN_ULTRAWIDE` | `true`, `false` |
+| `video.fill_taller` | `ROAN_FILL_TALLER` | `true`, `false` |
 | `video.image_fit` | `ROAN_IMAGE_FIT` | `aspect`, `stretch`, `integer` |
 | `video.frame_rate` | `ROAN_FRAME_RATE` | `"game"`, `"display"`, `31` to `240` |
 | `video.vsync` | `ROAN_VSYNC` | `true`, `false` |
@@ -252,6 +257,9 @@ Windows. Known gaps:
 - **Linux** builds and runs, but has only been tested without a renderer so far; Vulkan on a native Linux
   install, controllers and audio there are next.
 - **Vulkan** has only been tested on AMD's driver.
+- **Taller screens**: the title, the main menu and the fight setup menus keep 16:9 with bars above and below;
+  the dialogue box, the mini-games' prompts and the save icon stay in the 16:9 band; and a save's thumbnail
+  taken in a tall window is squeezed, as in a wide one.
 - **Ultrawide**: some HUD elements of the open world stay centered instead of at the screen's edges, and a
   save's thumbnail taken in a wide window is squeezed.
 - **Controller bindings** cannot be changed yet; only the keyboard's.

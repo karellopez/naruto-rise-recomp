@@ -42,11 +42,11 @@ namespace gpu
             uint32_t x = 0, y = 0;
             uint32_t width = 0, height = 0;
         };
-        // Where an image of that size, shown stretch times wider than its own shape, goes in the
-        // window under the image fit: the largest rectangle of that shape, centered (Aspect); the whole
-        // window (Stretch); or the largest whole multiple of that shape's size, centered, as Aspect
-        // when not even 1 fits (Integer). Empty while the window has no area.
-        Area Shown(uint32_t imageWidth, uint32_t imageHeight, float stretch) const;
+        // Where an image of that size, shown stretch.x times wider and stretch.y times taller than its
+        // own shape, goes in the window under the image fit: the largest rectangle of that shape,
+        // centered (Aspect); the whole window (Stretch); or the largest whole multiple of that shape's
+        // size, centered, as Aspect when not even 1 fits (Integer). Empty while the window has no area.
+        Area Shown(uint32_t imageWidth, uint32_t imageHeight, Stretch stretch) const;
         // The image fit of the next presents (Settings::imageFit).
         void SetImageFit(ImageFit fit);
 
@@ -60,7 +60,7 @@ namespace gpu
         // screen first. Otherwise the image is presented at once (at the next vertical blank with
         // vsync). shown(paced) runs once the first present is submitted, or at once when nothing could
         // be presented; paced tells whether the display paced it.
-        void Present(const Passes& passes, UiPass& ui, ResolvedTexture* image, float stretch, uint32_t vblanks,
+        void Present(const Passes& passes, UiPass& ui, ResolvedTexture* image, Stretch stretch, uint32_t vblanks,
             uint32_t refreshMillihertz, const std::function<void(bool paced)>& shown);
         // Whether the next presents wait for the vertical blank (on Vulkan, from the swap chain made
         // again at the next present). Owner thread.
@@ -75,7 +75,7 @@ namespace gpu
         // The gamma ramp in upload memory for the open command list.
         Context::Upload UploadRamp();
         // blur: the backdrop's alpha over the image, prepared by Present when above 0.
-        void Submit(const Passes& passes, UiPass& ui, ResolvedTexture* image, float stretch, float blur,
+        void Submit(const Passes& passes, UiPass& ui, ResolvedTexture* image, Stretch stretch, float blur,
             uint32_t syncInterval);
 
         Context& context_;

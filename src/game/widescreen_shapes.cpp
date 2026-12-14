@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Part of naruto-rise-recomp (https://github.com/jorjbarbosa/naruto-rise-recomp); see LICENSE.
 
-// The shapes of the interface's movies that reach the edges of a wide picture.
+// The shapes of the interface's movies that reach the edges of a wide or tall picture.
 //
 // widescreen.cpp draws most movies in a 16:9 frame at the middle of the picture, clipped to it. GFx
 // draws a movie shape by shape through the game's renderer (docs/development/plans/wide-interface/
@@ -10,9 +10,13 @@
 // kRules, the shapes a rule chooses are drawn with their matrix changed so that they reach the
 // picture's edges, and their records stay out of the frame's clip:
 // - spread: the dialogue box, the background of the menus; stretched about the stage's middle by the
-//   picture's stretch, so that the stage's width covers the whole picture;
+//   picture's stretch, so that the stage's width (in a tall picture: its height) covers the whole
+//   picture;
 // - edge bands: the side bands of the menus, the panel of a training; stretched from their inner side
-//   to the picture's edge, and the art that runs past the stage over them left uncut.
+//   to the picture's edge, and the art that runs past the stage over them left uncut. In a tall
+//   picture, where the frame has the picture's width, every shape of those movies that spans the
+//   stage's height (the bands, and the strips and panels beside them) is stretched to the picture's
+//   top and bottom instead.
 // A repeating bitmap keeps the size of its texels: its texture coordinates follow the new place instead
 // of the shape. The other shapes, the texts and the images (DrawBitmaps) stay in the frame.
 //
@@ -48,10 +52,12 @@ namespace
     constexpr float kStageWidth = 1280.0f * kTwips;
     constexpr float kStageHeight = 720.0f * kTwips;
     constexpr float kStageMiddle = kStageWidth / 2;
+    constexpr float kStageMiddleY = kStageHeight / 2;
     // How far inside the stage a shape's side may stop and still count as against the stage's edge.
     constexpr float kEdgeSlack = 4.0f * kTwips;
     // How far past the picture's edge a band's outer side goes: GFx's anti-aliased fringe along it, a
     // pixel of the stage before, would show as a fade at the picture's edge once the band is stretched.
+    // The same for its ends in a tall picture.
     constexpr float kBandOvershoot = 8.0f * kTwips;
 
     enum class Kind
@@ -69,20 +75,25 @@ namespace
         Kind kind;
         float minTop = 0.0f;
         float minWidth = 0.0f;
+        bool tall = true; // also in a picture taller than 16:9
     };
 
     constexpr Rule kRules[] = {
         // The dialogue: the box, the spiral strip on top of it and the band of three tiles under it. The
-        // portrait, the text and its mask and the button stay.
-        { "plv_text_system", Kind::Spread, 540.0f, 500.0f },
+        // portrait, the text and its mask and the button stay. In a tall picture the box already spans
+        // the frame's width, and all of it stays.
+        { "plv_text_system", Kind::Spread, 540.0f, 500.0f, false },
         // The paper behind the pause menu, the options and the saves: an image a little wider than the
         // stage. The inner panel stays.
         { "menu\\menu_ingamebackground", Kind::Spread, -std::numeric_limits<float>::infinity(), 1280.0f },
         // The pause menu, the options and the saves: a band against each side. The thin strips and the
-        // dark panel beside them stay.
-        { "menu\\menu_*", Kind::EdgeBands },
+        // dark panel beside them stay. In a tall picture only the pause menu and the saves, over the paper
+        // above; the menus before a game have their own art above and below the stage (16:9 with bars).
+        { "menu\\menu_pause", Kind::EdgeBands },
+        { "menu\\menu_savegame", Kind::EdgeBands },
+        { "menu\\menu_*", Kind::EdgeBands, 0.0f, 0.0f, false },
         // A training's panel against the left side.
-        { "training\\training_*", Kind::EdgeBands },
+        { "training\\training_*", Kind::EdgeBands, 0.0f, 0.0f, false },
     };
 
     // The guest stack the renderer's SetMatrix runs on when a hook calls it (GuestCall): this far below
@@ -118,6 +129,13 @@ namespace
     {
         float scale = (to2 - to) / (from2 - from);
         return { scale, 0.0f, to - scale * from, 0.0f, 1.0f, 0.0f };
+    }
+
+    // The vertical one, for stage y.
+    Affine MapY(float from, float to, float from2, float to2)
+    {
+        float scale = (to2 - to) / (from2 - from);
+        return { 1.0f, 0.0f, 0.0f, 0.0f, scale, to - scale * from };
     }
 
     float LoadFloat(uint32_t address)
@@ -158,7 +176,7 @@ namespace
     struct State
     {
         const Rule* rule = nullptr; // none: the movie has no rule, or nothing is being drawn
-        float stretch = 1.0f;
+        gpu::Stretch stretch;
         bool hasMatrix = false;     // a SetMatrix since BeginShapes...
         Affine matrix;              // ...and the last one
         uint32_t vertices = 0;      // the last SetVertexData: guest address, count and stride
@@ -202,24 +220,37 @@ namespace
     std::optional<Affine> WidePlace(const State& state, uint32_t renderer, uint32_t first, uint32_t count)
     {
         uint32_t fill = mem::Load32(renderer + gfx::kFillMode);
-        if ((fill != gfx::kFillBitmap && fill != gfx::kFillGouraud) || mem::Load32(renderer + gfx::kTexture) == 0)
+        bool textured = (fill == gfx::kFillBitmap || fill == gfx::kFillGouraud) && mem::Load32(renderer + gfx::kTexture) != 0;
+        bool tallPicture = state.stretch.y > 1.0f;
+        // In a tall picture, the strips and panels of plain color beside a menu's bands span the stage's
+        // height as well, and go to the picture's top and bottom with them.
+        if (!textured && !(tallPicture && state.rule->kind == Kind::EdgeBands))
             return std::nullopt;
         if (!state.hasMatrix || state.vertices == 0 || first >= state.vertexCount)
             return std::nullopt;
         Extent extent = Measure(state, first, count);
         // The picture's edges on the stage.
-        float pictureLeft = kStageMiddle - kStageMiddle * state.stretch;
-        float pictureRight = kStageMiddle + kStageMiddle * state.stretch;
+        float pictureLeft = kStageMiddle - kStageMiddle * state.stretch.x;
+        float pictureRight = kStageMiddle + kStageMiddle * state.stretch.x;
+        float pictureTop = kStageMiddleY - kStageMiddleY * state.stretch.y;
+        float pictureBottom = kStageMiddleY + kStageMiddleY * state.stretch.y;
         switch (state.rule->kind)
         {
         case Kind::Spread:
             if (extent.top / kTwips < state.rule->minTop || (extent.right - extent.left) / kTwips < state.rule->minWidth)
                 return std::nullopt;
-            return MapX(0.0f, pictureLeft, kStageWidth, pictureRight);
+            return tallPicture ? MapY(0.0f, pictureTop, kStageHeight, pictureBottom)
+                               : MapX(0.0f, pictureLeft, kStageWidth, pictureRight);
         case Kind::EdgeBands:
         {
             bool atLeft = extent.left <= kEdgeSlack, atRight = extent.right >= kStageWidth - kEdgeSlack;
             bool tall = extent.top <= kEdgeSlack && extent.bottom >= kStageHeight - kEdgeSlack;
+            if (tallPicture)
+            {
+                if (tall)
+                    return MapY(extent.top, pictureTop - kBandOvershoot, extent.bottom, pictureBottom + kBandOvershoot);
+                return std::nullopt;
+            }
             if (tall && atLeft && !atRight)
                 return MapX(extent.left, pictureLeft - kBandOvershoot, extent.right, extent.right);
             if (tall && atRight && !atLeft)
@@ -249,13 +280,14 @@ namespace
     }
 }
 
-void game::widescreen::BeginShapes(std::string_view movie, float stretch)
+void game::widescreen::BeginShapes(std::string_view movie, const gpu::Stretch& stretch)
 {
     t_state = {};
     for (const Rule& rule : kRules)
         if (Matches(rule.movie, movie))
         {
-            t_state.rule = &rule;
+            if (rule.tall || stretch.y <= 1.0f)
+                t_state.rule = &rule;
             break;
         }
     t_state.stretch = stretch;

@@ -109,6 +109,7 @@ namespace settings
             kAnisotropy,
             kTransparencyAa,
             kUltrawide,
+            kFillTaller,
             kImageFit,
             kWindowMode,
             kWindowWidth,
@@ -160,6 +161,11 @@ namespace settings
             { .table = "video", .key = "ultrawide", .variable = "ROAN_ULTRAWIDE", .kind = Kind::Bool, .defaultNumber = 1,
                 .comment = "Fill a window wider than 16:9 (up to 32:9) instead of showing bars. true, false.\n"
                            "ROAN_ULTRAWIDE" },
+            { .table = "video", .key = "fill_taller", .variable = "ROAN_FILL_TALLER", .kind = Kind::Bool,
+                .defaultNumber = 1,
+                .comment = "Fill a window taller than 16:9 (down to 4:3, such as the Steam Deck's 16:10) instead of\n"
+                           "showing bars: the scene shows more above and below, the interface keeps its shape. No\n"
+                           "change on a 16:9 screen. true, false. ROAN_FILL_TALLER" },
             { .table = "video", .key = "image_fit", .variable = "ROAN_IMAGE_FIT", .kind = Kind::Choice,
                 .choices = kImageFits,
                 .comment = "How the picture fills the window: aspect (the largest rectangle of its shape), stretch (the\n"
@@ -802,6 +808,7 @@ namespace settings
             case Setting::Anisotropy: return kAnisotropy;
             case Setting::TransparencyAa: return kTransparencyAa;
             case Setting::Ultrawide: return kUltrawide;
+            case Setting::FillTaller: return kFillTaller;
             case Setting::ImageFit: return kImageFit;
             case Setting::Volume: return kVolume;
             case Setting::AudioDevice: return kAudioDevice;
@@ -1031,6 +1038,11 @@ namespace settings
         return Number(kUltrawide) != 0;
     }
 
+    bool FillTaller()
+    {
+        return Number(kFillTaller) != 0;
+    }
+
     ImageFit GetImageFit()
     {
         return ImageFit(Number(kImageFit));
@@ -1198,6 +1210,11 @@ namespace settings
     void SetUltrawide(bool on)
     {
         Set(kUltrawide, Value{ on ? 1 : 0 });
+    }
+
+    void SetFillTaller(bool on)
+    {
+        Set(kFillTaller, Value{ on ? 1 : 0 });
     }
 
     void SetImageFit(ImageFit fit)

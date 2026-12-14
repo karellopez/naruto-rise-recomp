@@ -58,7 +58,7 @@ namespace gpu
         fit_ = fit;
     }
 
-    Presenter::Area Presenter::Shown(uint32_t imageWidth, uint32_t imageHeight, float stretch) const
+    Presenter::Area Presenter::Shown(uint32_t imageWidth, uint32_t imageHeight, Stretch stretch) const
     {
         uint32_t width = swapChain_->getWidth();
         uint32_t height = swapChain_->getHeight();
@@ -66,14 +66,15 @@ namespace gpu
             return {};
         if (fit_ == ImageFit::Stretch)
             return { 0, 0, width, height };
-        double shownWidth = double(imageWidth) * stretch;
-        double scale = std::min(double(width) / shownWidth, double(height) / imageHeight);
+        double shownWidth = double(imageWidth) * stretch.x;
+        double shownHeight = double(imageHeight) * stretch.y;
+        double scale = std::min(double(width) / shownWidth, double(height) / shownHeight);
         // The largest whole multiple, when at least the image's own size fits.
         if (fit_ == ImageFit::Integer && scale >= 1.0)
             scale = std::floor(scale);
         Area area;
         area.width = std::clamp(uint32_t(std::lround(shownWidth * scale)), 1u, width);
-        area.height = std::clamp(uint32_t(std::lround(imageHeight * scale)), 1u, height);
+        area.height = std::clamp(uint32_t(std::lround(shownHeight * scale)), 1u, height);
         area.x = (width - area.width) / 2;
         area.y = (height - area.height) / 2;
         return area;
@@ -189,7 +190,7 @@ namespace gpu
         return ramp;
     }
 
-    void Presenter::Submit(const Passes& passes, UiPass& ui, ResolvedTexture* image, float stretch, float blur,
+    void Presenter::Submit(const Passes& passes, UiPass& ui, ResolvedTexture* image, Stretch stretch, float blur,
         uint32_t syncInterval)
     {
         plume::RenderCommandSemaphore* acquired = nullptr;
@@ -257,7 +258,7 @@ namespace gpu
         }
     }
 
-    void Presenter::Present(const Passes& passes, UiPass& ui, ResolvedTexture* image, float stretch, uint32_t vblanks,
+    void Presenter::Present(const Passes& passes, UiPass& ui, ResolvedTexture* image, Stretch stretch, uint32_t vblanks,
         uint32_t refreshMillihertz, const std::function<void(bool paced)>& shown)
     {
         if (swapChain_->needsResize())

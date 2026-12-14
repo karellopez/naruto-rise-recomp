@@ -440,6 +440,14 @@ namespace ui::pages
             wide.control = Control::Toggle;
             rows.push_back(std::move(wide));
 
+            Row tall = PortChoice("TALL PICTURE",
+                "In a window taller than 16:9 (down to 4:3, such as the Steam Deck's 16:10), the picture fills it "
+                "and shows more above and below. Off, the picture keeps 16:9.",
+                Setting::FillTaller, nullptr, [] { return settings::FillTaller() ? 1 : 0; },
+                [](int value) { settings::SetFillTaller(value != 0); }, nullptr);
+            tall.control = Control::Toggle;
+            rows.push_back(std::move(tall));
+
             rows.push_back(PortChoice("IMAGE FIT",
                 "How the picture fills the window. KEEP ASPECT: as large as its shape allows. STRETCH: the whole "
                 "window. INTEGER: a whole multiple of its size, for sharp pixels.",

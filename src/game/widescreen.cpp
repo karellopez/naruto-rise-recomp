@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Part of naruto-rise-recomp (https://github.com/jorjbarbosa/naruto-rise-recomp); see LICENSE.
 
-// The picture in a window wider than 16:9. The guest still renders 1280x720, which the present
-// stretches over the window (gpu::WideStretch). Here the game squeezes what it draws by the same
-// amount, so that it comes out with its own proportions: the cameras see a wider field, and the
-// interface's movies, images, texts and videos keep their shape in a 16:9 frame of the picture,
-// except the ones made to span the screen, which stay stretched over it. Inside some framed movies,
-// the shapes made to span the screen (a dialogue's box) go over it too (widescreen_shapes.cpp).
+// The picture in a window wider or taller than 16:9. The guest still renders 1280x720, which the
+// present stretches over the window (gpu::PictureStretch). Here the game squeezes what it draws by
+// the same amount, so that it comes out with its own proportions: the cameras see a wider field (a
+// wide picture) or a taller one at the same width (a tall picture), and the interface's movies,
+// images, texts and videos keep their shape in a 16:9 frame of the picture, except the ones made to
+// span the screen, which stay stretched over it. Inside some framed movies, the shapes made to span
+// the screen (a dialogue's box) go over it too (widescreen_shapes.cpp).
 
 #include "game/widescreen.h"
 
@@ -40,13 +41,18 @@ namespace
 {
     namespace jade = game::jade;
 
-    // How a movie of the interface is drawn in a wide picture.
+    // How a movie of the interface is drawn in a wide or tall picture.
     enum class Shape
     {
         Centered,  // with its own proportions, in a 16:9 frame at the middle, clipped to that frame
-        Edges,     // likewise, its left half in a frame at the left edge and its right half in one at the right
-        Filled,    // with its own proportions, enlarged to span the picture, its top and bottom cut off
-        Stretched, // over the whole picture, as wide as the present makes it
+        Edges,     // likewise, its left half in a frame at the left edge and its right half in one at the
+                   // right; in a tall picture its top half against the top edge and its bottom half against
+                   // the bottom one
+        Filled,    // with its own proportions, enlarged to span the picture, its top and bottom (a tall
+                   // picture: its sides) cut off
+        Stretched, // over the whole picture, as wide and tall as the present makes it
+        Top,       // a tall picture's: as Centered, in a 16:9 frame against the picture's top edge
+        Bottom,    // likewise, against its bottom edge
     };
 
     // A movie by its name in lower case with backslashes; a final '*' stands for any ending.
@@ -98,11 +104,31 @@ namespace
         { "sharingan_*", Shape::Filled },
         { "summoning", Shape::Filled },
         { "zabuza_transition", Shape::Filled },
+        // The same for the characters of the downloadable packs.
+        { "choji_transition", Shape::Filled },
+        { "jiraiya_needle", Shape::Filled },
+        { "sarutobi_transition", Shape::Filled },
+        { "shikamaru_transition", Shape::Filled },
+        { "temari_transition", Shape::Filled },
+    };
+
+    // The movies whose shape differs in a picture taller than 16:9 from kRules'. The frame has the
+    // picture's width there, so the HUD's bands still go from side to side.
+    constexpr Rule kTallRules[] = {
+        // The start of a fight and its pause: their bands and shade cover the picture, and the art
+        // against them keeps its shape, a little larger, with the picture's sides cut off.
+        { "hud_fight_start_*", Shape::Filled },
+        { "menu\\menu_fightpause", Shape::Filled },
+        // The status HUDs (the open world's and the fighters'), whose effects run down from the bars,
+        // and the open world's button panel, at the top; its map, at the bottom right corner.
+        { "hud53", Shape::Top },
+        { "controlpanel", Shape::Top },
+        { "minimap", Shape::Bottom },
     };
 
     // The HUD with the portrait and the bars, on a band that runs to the edge of the screen. The open
     // world shows one, which goes to the picture's edges; a fight shows one per fighter, with bands
-    // from edge to edge, so those stay stretched.
+    // from edge to edge, so those stay stretched in a wide picture (kTallRules has a tall one's).
     constexpr std::string_view kStatusHud = "hud53";
     constexpr uint32_t kFightHuds = 2;
 
@@ -156,9 +182,14 @@ namespace
     // One per packet of the renderer. A packet's marks are written by the thread that builds it and
     // read by the render thread once it is handed over, never at the same time.
     Marks g_marks[jade::renderer::kPacketCount];
-    // The stretch the packet being built is drawn for: gpu::WideStretch at the last hand-off, so that
-    // the camera and every item of a packet agree while the window is being resized.
-    std::atomic<float> g_stretch{ 1.0f };
+    // The stretch the packet being built is drawn for: gpu::PictureStretch at the last hand-off, so
+    // that the camera and every item of a packet agree while the window is being resized.
+    std::atomic<gpu::Stretch> g_stretch{ gpu::Stretch{} };
+
+    bool IsStretched(const gpu::Stretch& stretch)
+    {
+        return stretch != gpu::Stretch{};
+    }
 
     float LoadFloat(uint32_t address)
     {
@@ -217,51 +248,72 @@ namespace
         return shown;
     }
 
-    // The shape of a movie about to be drawn.
-    Shape ShapeOf(std::string_view movie)
+    bool Matches(const Rule& rule, std::string_view movie)
     {
+        bool prefix = rule.name.ends_with('*');
+        std::string_view name = prefix ? rule.name.substr(0, rule.name.size() - 1) : rule.name;
+        return prefix ? movie.starts_with(name) : movie == name;
+    }
+
+    // The shape of a movie about to be drawn in a picture of that stretch.
+    Shape ShapeOf(std::string_view movie, const gpu::Stretch& stretch)
+    {
+        bool tall = stretch.y > 1.0f;
+        if (tall)
+            for (const Rule& rule : kTallRules)
+                if (Matches(rule, movie))
+                    return rule.shape;
         if (movie == kStatusHud)
             return StatusHudsShown() >= kFightHuds ? Shape::Stretched : Shape::Edges;
         for (const Rule& rule : kRules)
-        {
-            bool prefix = rule.name.ends_with('*');
-            std::string_view name = prefix ? rule.name.substr(0, rule.name.size() - 1) : rule.name;
-            if (prefix ? movie.starts_with(name) : movie == name)
+            if (Matches(rule, movie))
                 return rule.shape;
-        }
         return Shape::Centered;
     }
 
-    // The 16:9 frame of a picture stretched that much, as far into the margin the picture has beside
-    // one as the given share of it: 0 at the left edge, 0.5 at the middle, 1 at the right edge.
-    Frame NarrowFrame(float stretch, float margin)
+    // The 16:9 frame of a picture of that stretch, as far into the margin the picture has beside or
+    // above and below one as the given shares of it: 0 at the left or top edge, 0.5 at the middle, 1
+    // at the right or bottom edge.
+    Frame NarrowFrame(const gpu::Stretch& stretch, float margin)
     {
-        return { (1.0f - 1.0f / stretch) * margin, 0.0f, 1.0f / stretch, 1.0f };
+        return { (1.0f - 1.0f / stretch.x) * margin, (1.0f - 1.0f / stretch.y) * margin, 1.0f / stretch.x,
+            1.0f / stretch.y };
     }
 
-    // Whether the video quad JADE_VIDEO_QUAD wrote spans the screen's width (clip space, before the
-    // squeeze): a video that fills the screen, as the cutscenes and the memory clips do.
-    bool VideoSpansScreen()
+    // A frame as a clip of the viewport.
+    gpu::DrawClip ClipOf(const Frame& frame)
     {
-        float left = 1.0f, right = -1.0f;
+        return { frame.left, frame.left + frame.width, frame.top, frame.top + frame.height };
+    }
+
+    // Whether the video quad JADE_VIDEO_QUAD wrote spans the screen (clip space, before the squeeze)
+    // along the axis the picture is stretched: a video that fills the screen, as the cutscenes and the
+    // memory clips do.
+    bool VideoSpansScreen(bool tall)
+    {
+        float low = 1.0f, high = -1.0f;
         for (uint32_t i = 0; i < jade::video_quad::kVertices; i++)
         {
-            float x = LoadFloat(t_videoVertices + jade::video_quad::kStride * i);
-            left = std::min(left, x);
-            right = std::max(right, x);
+            float v = LoadFloat(t_videoVertices + jade::video_quad::kStride * i + (tall ? 4 : 0));
+            low = std::min(low, v);
+            high = std::max(high, v);
         }
-        return left <= -0.99f && right >= 0.99f;
+        return low <= -0.99f && high >= 0.99f;
     }
 
-    // Clears the device's render target to black outside a span of its width, through the title's own
-    // ClearF: what the game draws behind a video is hidden by it in a 16:9 picture, and must stay hidden
-    // beside it in a wide one. On the render thread, from JADE_RECORD_DRAW's hook.
+    // Clears the device's render target to black outside a part of it, through the title's own ClearF:
+    // what the game draws behind a video is hidden by it in a 16:9 picture, and must stay hidden beside
+    // it in a wide one, or above and below it in a tall one. On the render thread, from
+    // JADE_RECORD_DRAW's hook.
     void ClearOutside(PPCContext& ctx, uint8_t* base, const gpu::DrawClip& keep)
     {
         uint32_t device = mem::Load32(mem::Load32(jade::kDeviceLock) + jade::device_lock::kDevice);
         int32_t left = int32_t(std::lround(kTargetWidth * keep.left));
         int32_t right = int32_t(std::lround(kTargetWidth * keep.right));
-        const int32_t bands[2][4] = { { 0, 0, left, kTargetHeight }, { right, 0, kTargetWidth, kTargetHeight } };
+        int32_t top = int32_t(std::lround(kTargetHeight * keep.top));
+        int32_t bottom = int32_t(std::lround(kTargetHeight * keep.bottom));
+        const int32_t bands[4][4] = { { 0, 0, left, kTargetHeight }, { right, 0, kTargetWidth, kTargetHeight },
+            { left, 0, right, top }, { left, bottom, right, kTargetHeight } };
         game::GuestCall call(ctx, kStackGap, kScratch);
         uint32_t color = call.Scratch();
         uint32_t rect = color + 16;
@@ -270,7 +322,7 @@ namespace
             StoreFloat(color + 4 * i, black[i]);
         for (const auto& band : bands)
         {
-            if (band[2] <= band[0])
+            if (band[2] <= band[0] || band[3] <= band[1])
                 continue;
             for (uint32_t i = 0; i < 4; i++)
                 mem::Store32(rect + 4 * i, uint32_t(band[i]));
@@ -301,7 +353,7 @@ void game::widescreen::PacketHanded()
     uint32_t renderer = mem::Load32(jade::kRenderer);
     if (Marks* marks = MarksOf(renderer + jade::renderer::kPacketSize * mem::Load32(renderer + jade::renderer::kBuiltPacket)))
         marks->ranges.clear();
-    g_stretch.store(gpu::WideStretch(), std::memory_order_relaxed);
+    g_stretch.store(gpu::PictureStretch(), std::memory_order_relaxed);
 }
 
 // CAM_AssignCameraToDevice (82584860; r3 the screen format, r4 the camera, r5 and r6 the device's width
@@ -312,16 +364,19 @@ void game::widescreen::PacketHanded()
 // draws by the stretch: the horizontal factor, and the ratio the camera keeps for the items that size
 // themselves by it, as if the screen ratio were the window's. The game's own table of ratios
 // (826F50FC) would do the same, but it also shrinks the camera's size on the device to a band, and the
-// interface places itself by that size.
+// interface places itself by that size. In a tall picture the vertical factor is narrowed instead, so
+// that the camera keeps the horizontal field of a 16:9 screen and sees more above and below (Vert+).
 PPC_FUNC(JADE_CAMERA_ASSIGN)
 {
     uint32_t camera = ctx.r4.u32;
     ORIGINAL(JADE_CAMERA_ASSIGN)(ctx, base);
-    float stretch = g_stretch.load(std::memory_order_relaxed);
-    if (stretch == 1.0f || (mem::Load32(camera + jade::camera::kFlags) & jade::camera::kFlagPerspective) == 0)
+    gpu::Stretch stretch = g_stretch.load(std::memory_order_relaxed);
+    if (!IsStretched(stretch) || (mem::Load32(camera + jade::camera::kFlags) & jade::camera::kFlagPerspective) == 0)
         return;
-    StoreFloat(camera + jade::camera::kFactorX, LoadFloat(camera + jade::camera::kFactorX) / stretch);
-    StoreFloat(camera + jade::camera::kScreenRatio, LoadFloat(camera + jade::camera::kScreenRatio) / stretch);
+    StoreFloat(camera + jade::camera::kFactorX, LoadFloat(camera + jade::camera::kFactorX) / stretch.x);
+    StoreFloat(camera + jade::camera::kFactorY, LoadFloat(camera + jade::camera::kFactorY) / stretch.y);
+    StoreFloat(camera + jade::camera::kScreenRatio,
+        LoadFloat(camera + jade::camera::kScreenRatio) * stretch.y / stretch.x);
 }
 
 // The placement of an interface item (820C3A58; r3 the result, r4 the item's own, r5 the one it is
@@ -338,12 +393,16 @@ PPC_FUNC(JADE_INTERFACE_PLACE)
     const Frame& frame = t_item.frame;
     float left = LoadFloat(placement + jade::placement::kLeft);
     float width = LoadFloat(placement + jade::placement::kWidth);
-    if (t_item.unlessCovering && left <= 0.0f && left + width >= 1.0f)
+    float top = LoadFloat(placement + jade::placement::kTop);
+    float height = LoadFloat(placement + jade::placement::kHeight);
+    // Spanning the screen along the axis the frame is narrower on.
+    bool covering = frame.width < 1.0f ? left <= 0.0f && left + width >= 1.0f : top <= 0.0f && top + height >= 1.0f;
+    if (t_item.unlessCovering && covering)
         return;
     StoreFloat(placement + jade::placement::kLeft, frame.left + frame.width * left);
     StoreFloat(placement + jade::placement::kWidth, frame.width * width);
-    StoreFloat(placement + jade::placement::kTop, frame.top + frame.height * LoadFloat(placement + jade::placement::kTop));
-    StoreFloat(placement + jade::placement::kHeight, frame.height * LoadFloat(placement + jade::placement::kHeight));
+    StoreFloat(placement + jade::placement::kTop, frame.top + frame.height * top);
+    StoreFloat(placement + jade::placement::kHeight, frame.height * height);
 }
 
 // The draw of a Flash movie item (826A42B8; r3 the item, r4 the placement it is in): it places the
@@ -352,36 +411,55 @@ PPC_FUNC(JADE_INTERFACE_PLACE)
 // twice, a half each time.
 PPC_FUNC(JADE_INTERFACE_MOVIE_DRAW)
 {
-    float stretch = g_stretch.load(std::memory_order_relaxed);
-    std::string movie = stretch == 1.0f ? std::string() : MovieName(ctx.r3.u32);
-    Shape shape = stretch == 1.0f ? Shape::Stretched : ShapeOf(movie);
+    gpu::Stretch stretch = g_stretch.load(std::memory_order_relaxed);
+    std::string movie = !IsStretched(stretch) ? std::string() : MovieName(ctx.r3.u32);
+    Shape shape = !IsStretched(stretch) ? Shape::Stretched : ShapeOf(movie, stretch);
     switch (shape)
     {
     case Shape::Stretched:
         ORIGINAL(JADE_INTERFACE_MOVIE_DRAW)(ctx, base);
         break;
     case Shape::Filled:
-        DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_MOVIE_DRAW), { 0.0f, (1.0f - stretch) / 2, 1.0f, stretch });
+        DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_MOVIE_DRAW),
+            { (1.0f - stretch.y) / 2, (1.0f - stretch.x) / 2, stretch.y, stretch.x });
         break;
     case Shape::Centered:
     {
         Frame frame = NarrowFrame(stretch, 0.5f);
-        gpu::DrawClip clip{ frame.left, frame.left + frame.width };
+        gpu::DrawClip clip = ClipOf(frame);
         game::widescreen::BeginShapes(movie, stretch);
         DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_MOVIE_DRAW), frame, false, &clip);
         game::widescreen::EndShapes();
         break;
     }
+    case Shape::Top:
+    case Shape::Bottom:
+    {
+        // At the top or the bottom of a tall picture (a wide one has no margin above and below).
+        Frame frame = NarrowFrame(stretch, shape == Shape::Top ? 0.0f : 1.0f);
+        gpu::DrawClip clip = ClipOf(frame);
+        DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_MOVIE_DRAW), frame, false, &clip);
+        break;
+    }
     case Shape::Edges:
     {
+        // The first half: the left one in a wide picture, the top one in a tall one.
         PPCRegister item = ctx.r3, placement = ctx.r4;
         Frame frame = NarrowFrame(stretch, 0.0f);
-        gpu::DrawClip clip{ 0.0f, frame.width / 2 };
+        gpu::DrawClip clip = ClipOf(frame);
+        if (stretch.x > 1.0f)
+            clip.right = frame.width / 2;
+        else
+            clip.bottom = frame.height / 2;
         DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_MOVIE_DRAW), frame, false, &clip);
         ctx.r3 = item;
         ctx.r4 = placement;
         frame = NarrowFrame(stretch, 1.0f);
-        clip = { 1.0f - frame.width / 2, 1.0f };
+        clip = ClipOf(frame);
+        if (stretch.x > 1.0f)
+            clip.left = 1.0f - frame.width / 2;
+        else
+            clip.top = 1.0f - frame.height / 2;
         DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_MOVIE_DRAW), frame, false, &clip);
         break;
     }
@@ -392,8 +470,8 @@ PPC_FUNC(JADE_INTERFACE_MOVIE_DRAW)
 // with a texture (a save's thumbnail). Hooked to center it, unless it spans the screen (a fade).
 PPC_FUNC(JADE_INTERFACE_IMAGE_DRAW)
 {
-    float stretch = g_stretch.load(std::memory_order_relaxed);
-    if (stretch == 1.0f)
+    gpu::Stretch stretch = g_stretch.load(std::memory_order_relaxed);
+    if (!IsStretched(stretch))
         ORIGINAL(JADE_INTERFACE_IMAGE_DRAW)(ctx, base);
     else
         DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_IMAGE_DRAW), NarrowFrame(stretch, 0.5f), true);
@@ -402,8 +480,8 @@ PPC_FUNC(JADE_INTERFACE_IMAGE_DRAW)
 // The draw of a text item (8264F768; r3 the item, r4 the placement it is in). Hooked to center it.
 PPC_FUNC(JADE_INTERFACE_TEXT_DRAW)
 {
-    float stretch = g_stretch.load(std::memory_order_relaxed);
-    if (stretch == 1.0f)
+    gpu::Stretch stretch = g_stretch.load(std::memory_order_relaxed);
+    if (!IsStretched(stretch))
         ORIGINAL(JADE_INTERFACE_TEXT_DRAW)(ctx, base);
     else
         DrawFramed(ctx, base, ORIGINAL(JADE_INTERFACE_TEXT_DRAW), NarrowFrame(stretch, 0.5f));
@@ -416,8 +494,8 @@ PPC_FUNC(JADE_INTERFACE_TEXT_DRAW)
 // packet is handed over, so the vertices can still be changed.
 PPC_FUNC(JADE_VIDEO_QUAD)
 {
-    float stretch = g_stretch.load(std::memory_order_relaxed);
-    if (stretch == 1.0f)
+    gpu::Stretch stretch = g_stretch.load(std::memory_order_relaxed);
+    if (!IsStretched(stretch))
     {
         ORIGINAL(JADE_VIDEO_QUAD)(ctx, base);
         return;
@@ -431,7 +509,8 @@ PPC_FUNC(JADE_VIDEO_QUAD)
     for (uint32_t i = 0; i < jade::video_quad::kVertices; i++)
     {
         uint32_t x = t_videoVertices + jade::video_quad::kStride * i;
-        StoreFloat(x, LoadFloat(x) / stretch);
+        StoreFloat(x, LoadFloat(x) / stretch.x);
+        StoreFloat(x + 4, LoadFloat(x + 4) / stretch.y);
     }
 }
 
@@ -447,7 +526,8 @@ PPC_FUNC(JADE_VERTEX_ALLOCATE)
 // The submission of the draw record being filled (820E7D40; r3 the packet): every draw the engine
 // asks for ends here. Hooked to mark the records of a movie drawn in a frame, whose art runs past it,
 // except the shapes widescreen_shapes.cpp draws over the whole picture; and the record of a video
-// that fills the screen, to be drawn on black beside the 16:9 frame it is squeezed into.
+// that fills the screen, to be drawn on black beside (or above and below) the 16:9 frame it is
+// squeezed into.
 PPC_FUNC(JADE_RECORD_SUBMIT)
 {
     Marks::Range mark;
@@ -457,10 +537,9 @@ PPC_FUNC(JADE_RECORD_SUBMIT)
         mark.clip = t_item.clip;
         marked = true;
     }
-    else if (t_videoQuad && t_videoVertices != 0 && VideoSpansScreen())
+    else if (t_videoQuad && t_videoVertices != 0 && VideoSpansScreen(g_stretch.load(std::memory_order_relaxed).y > 1.0f))
     {
-        Frame frame = NarrowFrame(g_stretch.load(std::memory_order_relaxed), 0.5f);
-        mark.clip = { frame.left, frame.left + frame.width };
+        mark.clip = ClipOf(NarrowFrame(g_stretch.load(std::memory_order_relaxed), 0.5f));
         mark.blackOutside = true;
         marked = true;
     }

@@ -229,6 +229,7 @@ namespace game::jade
         constexpr uint32_t kFlags = 0;
         constexpr uint32_t kFlagPerspective = 1; // otherwise orthographic, with a square screen ratio
         constexpr uint32_t kFactorX = 20;        // float: half the camera's width times the screen ratio, over the tangent of half the field of view
+        constexpr uint32_t kFactorY = 24;        // float: half the camera's height, over the tangent of half the field of view
         constexpr uint32_t kScreenRatio = 76;    // float: the screen's height over its width
     }
 
