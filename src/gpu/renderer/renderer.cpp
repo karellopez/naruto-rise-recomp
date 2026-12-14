@@ -26,6 +26,8 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
 #include <condition_variable>
 #include <deque>
 #include <future>
@@ -42,6 +44,22 @@ namespace gpu
     {
         // The draws the owner receives together.
         constexpr size_t kDrawBatch = 32;
+
+        // Once the open command list holds this many draws, they are submitted when the GPU has run dry
+        // (after a batch), or when the owner runs out of work to record and the GPU is about to run dry
+        // (at most one submission left): the GPU then draws a frame while the title is still making it,
+        // instead of waiting for the title's next kick (most of a frame's draws came in one submission,
+        // with the GPU idle until then). The same commands in the same order on the one queue.
+        // ROAN_PERF_FLUSH=0: at the kicks only.
+        constexpr uint64_t kIdleFlushDraws = 64;
+        bool FlushWhenIdle()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_PERF_FLUSH");
+                return value == nullptr || std::strcmp(value, "0") != 0;
+            }();
+            return on;
+        }
 
         // The adapters' names, for Renderer::AdapterNames.
         std::mutex g_adapterMutex;
@@ -318,6 +336,9 @@ namespace gpu
             DrawBatch drawn; // the draws of the last batch, on their way to the free ones
             // The ranges of the last draw drawn: the space before them is free once the batch is.
             std::optional<std::pair<uint64_t, uint64_t>> constantsFree;
+            // The draws recorded into the open command list (openSubmission) since it began.
+            uint64_t openSubmission = 0;
+            uint64_t openDraws = 0;
             for (;;)
             {
                 Task task;
@@ -332,6 +353,14 @@ namespace gpu
                         pixelRing.Free(constantsFree->second);
                         constantsFree.reset();
                         roomCv_.notify_all();
+                    }
+                    if (tasks_.empty() && !stopping_ && FlushWhenIdle() && openDraws >= kIdleFlushDraws &&
+                        context->OpenSubmission() == openSubmission && context->InFlight() <= 1)
+                    {
+                        lock.unlock();
+                        context->Flush();
+                        openDraws = 0;
+                        continue;
                     }
                     cv_.wait(lock, [&] { return stopping_ || !tasks_.empty(); });
                     if (tasks_.empty())
@@ -351,6 +380,17 @@ namespace gpu
                     draws->Draw(*op);
                     // A new draw in the same memory, for NewDraw.
                     op->Reset();
+                }
+                if (context->OpenSubmission() != openSubmission)
+                {
+                    openSubmission = context->OpenSubmission();
+                    openDraws = 0;
+                }
+                openDraws += task.draws.size();
+                if (FlushWhenIdle() && openDraws >= kIdleFlushDraws && context->InFlight() == 0)
+                {
+                    context->Flush();
+                    openDraws = 0;
                 }
                 drawn = std::move(task.draws);
             }

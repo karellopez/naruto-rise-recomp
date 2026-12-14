@@ -186,6 +186,12 @@ namespace gpu
         completedCv_.wait(lock, [&] { return completed_ >= submission; });
     }
 
+    uint64_t Context::InFlight()
+    {
+        std::lock_guard lock(mutex_);
+        return submitted_ - completed_;
+    }
+
     uint64_t Context::Completed()
     {
         std::lock_guard lock(mutex_);

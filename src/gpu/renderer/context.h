@@ -50,6 +50,8 @@ namespace gpu
         void Retire(std::shared_ptr<void> object);
         // Waits until the GPU has finished a submission (an OpenSubmission() number, once flushed).
         void WaitSubmission(uint64_t submission);
+        // The submissions the GPU has not finished yet (as far as the completion thread has seen).
+        uint64_t InFlight();
 
         // Space in a persistently mapped upload buffer for data the open command list reads,
         // valid until the GPU has finished the work recorded so far.

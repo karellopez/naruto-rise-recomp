@@ -189,6 +189,8 @@ waits for the GPU to finish a frame before it records the next, as before (for c
 `ROAN_PERF_KEEP=0` draws the title's depth-only draws and its draws without depth and stencil in a framebuffer of
 their own targets, as before; by default they stay in the last draw's framebuffer, writing nothing to its other
 target (for comparisons).
+`ROAN_PERF_FLUSH=0` submits the recorded draws only at the title's kicks, as before; by default they also go to the
+GPU as soon as it has run dry, or is about to while the GPU thread has nothing left to record (for comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 
