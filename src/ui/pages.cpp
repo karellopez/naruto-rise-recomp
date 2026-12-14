@@ -295,6 +295,12 @@ namespace ui::pages
                 [] { return int(settings::StoredGameLanguage()); },
                 [](int index) { settings::SetGameLanguage(settings::Language(index)); }, nullptr));
             rows.push_back(GameToggle("SUBTITLES", "Subtitles in the cutscenes.", game::options::kSubtitles, 0));
+            rows.push_back(PortChoice("INTRO VIDEOS",
+                "The logo videos at the start: Ubisoft, then the copyright notice with the Bink and Dolby logos. SKIP "
+                "goes straight to the title. The title, its attract video and the cutscenes always play.",
+                Setting::IntroVideos, [] { return std::vector<std::string>{ "SHOW", "SKIP" }; },
+                [] { return settings::StoredIntroVideos() ? 0 : 1; },
+                [](int index) { settings::SetIntroVideos(index == 0); }, nullptr));
             Row quit;
             quit.label = "QUIT TO DESKTOP";
             quit.description = "Closes the game, after asking. Progress since the last save is lost.";

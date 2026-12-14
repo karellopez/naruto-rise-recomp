@@ -161,6 +161,9 @@ namespace settings
 
     // game.language.
     Language GameLanguage();
+    // game.intro_videos: false skips the logo videos at the start (game/intro_videos.cpp). Applies at the next
+    // start.
+    bool IntroVideos();
     // The XDK language of game.language: the answer to ExGetXConfigSetting(3, 9).
     uint32_t XdkLanguage();
     // game.dlc_full_license: every installed DLC pack is reported as fully licensed, whatever license
@@ -185,6 +188,7 @@ namespace settings
         MuteInBackground,
         DeadZone,
         Language,
+        IntroVideos,
     };
     // Whether the option's environment variable sets it for this run, and the variable's name (null
     // for an option without one).
@@ -210,6 +214,9 @@ namespace settings
     void SetAspectRatio(AspectRatio ratio);
     Language StoredGameLanguage();
     void SetGameLanguage(Language language);
+    // The stored game.intro_videos: what the next start does.
+    bool StoredIntroVideos();
+    void SetIntroVideos(bool show);
     void SetVolume(uint32_t volume);
     void SetAudioDevice(const std::string& device);
     void SetMuteInBackground(bool mute);

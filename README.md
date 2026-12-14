@@ -87,6 +87,8 @@ releases stay available until this one has its own.
 **Game and system**
 
 - **Game language**: English, French (text, voices and videos), Spanish, Italian and German (text).
+- **Intro videos**: the logo videos at the start (Ubisoft, then the copyright notice with the Bink and Dolby
+  logos) are skipped by default, the game going straight to its title; they can be shown again.
 - **Game files** from the extracted folder, the path to its `default.xex`, the Xbox 360 disc image (read in
   place), or a ZArchive (`.zar`).
 - **Saves** kept beside the executable, in `data/user/`.
@@ -173,6 +175,7 @@ in the port menu. An environment variable overrides a setting for one run withou
 | `audio.mute_in_background` | | `false`, `true` |
 | `gamepad.dead_zone` | | `0` to `50` percent |
 | `game.language` | `ROAN_LANGUAGE` | `english`, `french`, `spanish`, `italian`, `german` |
+| `game.intro_videos` | `ROAN_INTRO_VIDEOS` | `skip`, `show` (applies at the next start) |
 | `game.dlc_full_license` | `ROAN_DLC_FULL_LICENSE` | `false`, `true`: report every installed DLC pack as fully licensed (see [DLC packs](#dlc-packs)) |
 | `keyboard.*` | | one or two SDL key names per controller input |
 

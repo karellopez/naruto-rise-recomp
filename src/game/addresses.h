@@ -63,6 +63,13 @@
 #define JADE_SCREEN_EFFECT_SCROLL sub_8211C278
 #define JADE_SCREEN_EFFECT_PROGRESS sub_8211EA08
 
+// The logo videos at the start (intro_videos.cpp). The engine opens its Bink videos as plain files through its
+// CreateFile wrapper (r3 the path, r4 the access, r5 the share mode, r7 the disposition, r8 the flags; returns the
+// handle or -1), which sets the thread's last error on a failure with XAPI's two helpers.
+#define JADE_FILE_OPEN sub_822DCA80          // the engine's CreateFile wrapper
+#define XAPI_SET_ERROR_FROM_STATUS sub_8217F570 // the last error from an NTSTATUS (r3), through RtlNtStatusToDosError
+#define XAPI_SET_ERROR sub_8217F550          // SetLastError (r3)
+
 // The save thumbnail (save_thumbnail.h). The request (820ECD38, from the save's start 82651F88) sets
 // the capture task's +60 to the thumbnail and its +8 (pending); at every packet hand-off 820F01D8 sets
 // each task's +4 (enabled) from +8, then calls its vtable +44, for the capture task 8211D7B0

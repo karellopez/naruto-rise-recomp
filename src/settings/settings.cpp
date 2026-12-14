@@ -102,6 +102,8 @@ namespace settings
         constexpr const char* kAspectRatios[] = { "auto", "16:9", "16:10", "21:9", "32:9" };
         // In the order of DisplayGamma.
         constexpr const char* kDisplayGammas[] = { "tv", "srgb" };
+        // game.intro_videos: 0 skip, 1 show.
+        constexpr const char* kIntroVideoChoices[] = { "skip", "show" };
         constexpr int64_t kMultisamplingLevels[] = { 1, 2, 4, 8 };
         constexpr int64_t kAnisotropyLevels[] = { 1, 2, 4, 8, 16 };
 
@@ -130,6 +132,7 @@ namespace settings
             kKeyboardFirst, // the PadInput order
             kLanguage = kKeyboardFirst + size_t(PadInput::Count),
             kDlcFullLicense,
+            kIntroVideos,
             kCount,
         };
 
@@ -246,6 +249,11 @@ namespace settings
                 .comment = "Report every installed DLC pack as fully licensed. false, true. Packs bought on a console\n"
                            "record only the trial license bit: the game then allows 3 uses per DLC character or\n"
                            "stage. Applies at the next start. ROAN_DLC_FULL_LICENSE" },
+            { .table = "game", .key = "intro_videos", .variable = "ROAN_INTRO_VIDEOS", .kind = Kind::Choice,
+                .apply = Apply::Restart, .choices = kIntroVideoChoices,
+                .comment = "The logo videos at the start (Ubisoft, then the copyright notice with the Bink and Dolby\n"
+                           "logos): skip goes straight to the title, show plays them. The title, its attract video\n"
+                           "and the cutscenes always play. Applies at the next start. ROAN_INTRO_VIDEOS" },
         };
         static_assert(std::size(kOptions) == kCount);
         static_assert(std::size(kLanguages) == std::size(kXdkLanguages));
@@ -852,6 +860,7 @@ namespace settings
             case Setting::MuteInBackground: return kMuteInBackground;
             case Setting::DeadZone: return kDeadZone;
             case Setting::Language: return kLanguage;
+            case Setting::IntroVideos: return kIntroVideos;
             }
             return kVSync;
         }
@@ -1216,6 +1225,11 @@ namespace settings
         return Language(Number(kLanguage));
     }
 
+    bool IntroVideos()
+    {
+        return Number(kIntroVideos) != 0;
+    }
+
     bool DlcFullLicense()
     {
         return Number(kDlcFullLicense) != 0;
@@ -1311,6 +1325,16 @@ namespace settings
     void SetGameLanguage(Language language)
     {
         Set(kLanguage, Value{ int64_t(language) });
+    }
+
+    bool StoredIntroVideos()
+    {
+        return g_stored[kIntroVideos].number != 0;
+    }
+
+    void SetIntroVideos(bool show)
+    {
+        Set(kIntroVideos, Value{ show ? 1 : 0 });
     }
 
     void SetVolume(uint32_t volume)
