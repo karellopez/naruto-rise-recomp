@@ -96,6 +96,8 @@ namespace settings
         constexpr const char* kWindowModes[] = { "windowed", "borderless" };
         // In the order of ImageFit.
         constexpr const char* kImageFits[] = { "aspect", "stretch", "integer" };
+        // In the order of DisplayGamma.
+        constexpr const char* kDisplayGammas[] = { "tv", "srgb" };
         constexpr int64_t kMultisamplingLevels[] = { 1, 2, 4, 8 };
         constexpr int64_t kAnisotropyLevels[] = { 1, 2, 4, 8, 16 };
 
@@ -111,6 +113,7 @@ namespace settings
             kUltrawide,
             kFillTaller,
             kImageFit,
+            kDisplayGamma,
             kWindowMode,
             kWindowWidth,
             kWindowHeight,
@@ -170,6 +173,12 @@ namespace settings
                 .choices = kImageFits,
                 .comment = "How the picture fills the window: aspect (the largest rectangle of its shape), stretch (the\n"
                            "whole window), integer (the largest whole multiple of its size, else aspect). ROAN_IMAGE_FIT" },
+            { .table = "video", .key = "display_gamma", .variable = "ROAN_DISPLAY_GAMMA", .kind = Kind::Choice,
+                .apply = Apply::Restart, .choices = kDisplayGammas,
+                .comment = "The display the game prepares its colors for (the console's display gamma): tv (an HDTV,\n"
+                           "the console's usual display: the contrast and dark shades the game was made with), srgb (a\n"
+                           "computer monitor: a lighter picture with paler darks). Applies at the next start.\n"
+                           "ROAN_DISPLAY_GAMMA" },
 
             { .table = "window", .key = "mode", .kind = Kind::Choice, .choices = kWindowModes,
                 .alias = "fullscreen", .aliasIndex = 1,
@@ -1046,6 +1055,11 @@ namespace settings
     ImageFit GetImageFit()
     {
         return ImageFit(Number(kImageFit));
+    }
+
+    DisplayGamma GetDisplayGamma()
+    {
+        return DisplayGamma(Number(kDisplayGamma));
     }
 
     WindowMode GetWindowMode()

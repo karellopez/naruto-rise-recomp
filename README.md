@@ -164,6 +164,7 @@ in the port menu. An environment variable overrides a setting for one run withou
 | `video.ultrawide` | `ROAN_ULTRAWIDE` | `true`, `false` |
 | `video.fill_taller` | `ROAN_FILL_TALLER` | `true`, `false` |
 | `video.image_fit` | `ROAN_IMAGE_FIT` | `aspect`, `stretch`, `integer` |
+| `video.display_gamma` | `ROAN_DISPLAY_GAMMA` | `tv`, `srgb` (applies at the next start) |
 | `video.frame_rate` | `ROAN_FRAME_RATE` | `"game"`, `"display"`, `31` to `240` |
 | `video.vsync` | `ROAN_VSYNC` | `true`, `false` |
 | `video.adapter` | `ROAN_ADAPTER` | `""` (the default card), or a card's name as the log shows it |
@@ -175,6 +176,10 @@ in the port menu. An environment variable overrides a setting for one run withou
 | `game.language` | `ROAN_LANGUAGE` | `english`, `french`, `spanish`, `italian`, `german` |
 | `game.dlc_full_license` | `ROAN_DLC_FULL_LICENSE` | `false`, `true`: report every installed DLC pack as fully licensed (see [DLC packs](#dlc-packs)) |
 | `keyboard.*` | | one or two SDL key names per controller input |
+
+`video.display_gamma` is the display the game is told it shows on, which its gamma ramp is made for, as on the
+console: `tv` (an HDTV, BT.709) gives the contrast and dark shades the game was made with; `srgb` (a computer
+monitor) leaves the ramp as the game sets it, a lighter picture with paler darks.
 
 For development, `ROAN_GPU_API` (`d3d12`, `vulkan`, `none`), `ROAN_GPU_DEBUG=1` (the D3D12 debug layer or the
 Vulkan validation layer) and `ROAN_TRACE=1` (kernel call tracing) are read from the environment only.

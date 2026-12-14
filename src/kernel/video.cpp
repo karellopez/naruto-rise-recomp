@@ -7,6 +7,7 @@
 
 #include "gpu/gpu.h"
 #include "kernel/kernel.h"
+#include "settings/settings.h"
 
 #include <atomic>
 #include <cstring>
@@ -65,10 +66,16 @@ GUEST_FUNC(VdGetCurrentDisplayInformation)
     mem::Store16(info + 0x4A, 720);
 }
 
-// VdGetCurrentDisplayGamma(type*, power*)
+// VdGetCurrentDisplayGamma(type*, power*): the display's transfer curve, which the title's
+// D3DDevice_SetGammaRamp (its ramp builder, 8213DBD0) bends the title's ramp for: 1 sRGB (a computer
+// monitor), 2 BT.709 (an HDTV), 3 the power. The game's ramp is in sRGB terms, so with 1 the ramp
+// stays as the game made it (an identity at the default brightness), and with 2 it re-encodes the
+// picture for a TV: the BT.709 curve of the sRGB-decoded value, which deepens the darks (8-bit 32
+// becomes 16, 128 becomes 115). A console in the HD widescreen mode reported here is on an HDTV,
+// as is the look the game was made for, so 2 by default; video.display_gamma "srgb" gives 1.
 GUEST_FUNC(VdGetCurrentDisplayGamma)
 {
-    mem::Store32(ctx.r3.u32, 1);
+    mem::Store32(ctx.r3.u32, ::settings::GetDisplayGamma() == ::settings::DisplayGamma::Srgb ? 1 : 2);
     mem::Store32(ctx.r4.u32, FloatBits(2.22222233f));
 }
 

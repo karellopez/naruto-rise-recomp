@@ -50,6 +50,14 @@ namespace settings
         Integer, // the largest whole multiple of its size that fits, else as Aspect
     };
 
+    // The display the game is told it shows on (VdGetCurrentDisplayGamma), for which its gamma ramp
+    // is made.
+    enum class DisplayGamma : uint8_t
+    {
+        Tv,   // BT.709, an HDTV: the console's usual display
+        Srgb, // sRGB, a computer monitor
+    };
+
     // The pad inputs the keyboard can drive, in the order of the [keyboard] table.
     enum class PadInput : uint8_t
     {
@@ -110,6 +118,8 @@ namespace settings
     bool FillTaller();
     // video.image_fit.
     ImageFit GetImageFit();
+    // video.display_gamma: the display the game makes its gamma ramp for. Applies at the next start.
+    DisplayGamma GetDisplayGamma();
 
     // window.*: main thread only.
     WindowMode GetWindowMode();

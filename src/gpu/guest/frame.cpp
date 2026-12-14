@@ -174,6 +174,10 @@ namespace gpu
             for (uint32_t i = 0; i < ramp.size(); i++)
                 ramp[i] = mem::Load16(device + guest::dev::kGammaRamp + 2 * i);
             g_renderer->SetGammaRamp(ramp);
+            Log("gpu: gamma ramp set (red, 10-bit, at 0 16 32 64 128 192 255: %u %u %u %u %u %u %u)",
+                ramp[0] >> kGammaRampShift, ramp[16] >> kGammaRampShift, ramp[32] >> kGammaRampShift,
+                ramp[64] >> kGammaRampShift, ramp[128] >> kGammaRampShift, ramp[192] >> kGammaRampShift,
+                ramp[255] >> kGammaRampShift);
         }
 
         // One clock: the display when its refresh rate is a multiple of 60 Hz (each frame then stays
