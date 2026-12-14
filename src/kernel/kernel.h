@@ -13,6 +13,7 @@
 #include "memory.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -129,9 +130,11 @@ namespace kernel
         bool manualReset = true; // events and timers
         int32_t signalState = 0;
         int32_t limit = 0;       // semaphores
-        GuestThread* owner = nullptr; // mutants
+        // Mutants: the owner (with ROAN_PERF_MUTANT, the one value that says whether the mutant is taken,
+        // swapped atomically; recursion and signalState are then its owner's).
+        std::atomic<GuestThread*> owner{ nullptr };
         int32_t recursion = 0;
-        uint32_t waiters = 0; // the waits blocked on it now (objects.cpp, under its dispatcher lock)
+        std::atomic<uint32_t> waiters{ 0 }; // the waits blocked on it now (objects.cpp, under its dispatcher lock)
     };
 
     using ObjectPtr = std::shared_ptr<KernelObject>;

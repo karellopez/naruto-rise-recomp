@@ -88,6 +88,47 @@ namespace kernel
         return on;
     }
 
+    // A wait for one mutant that is free or already the thread's, and the release of a mutant by its owner,
+    // take no dispatcher lock (and the wait reads no clock): the owner is swapped in and out atomically, and
+    // the waits that do take the lock take a mutant the same way. A wait that blocks counts itself on its
+    // objects and looks once more before it sleeps, so a release that sees no count was seen by that look
+    // (both in the one order of sequentially consistent operations), and a release that sees one wakes the
+    // waits under the lock. The title's loop at the entrance of Konoha's main street takes and gives back a
+    // mutant around each step. ROAN_PERF_MUTANT=0: every wait and release under the dispatcher lock.
+    static bool FastMutants()
+    {
+        static const bool on = [] {
+            const char* value = std::getenv("ROAN_PERF_MUTANT");
+            return value == nullptr || std::strcmp(value, "0") != 0;
+        }();
+        return on;
+    }
+
+    // FastMutants: takes the mutant when it is free or the thread's own; false when another thread owns it.
+    static bool TryTakeMutant(KernelObject& object, GuestThread* thread)
+    {
+        GuestThread* owner = object.owner.load();
+        if (owner != thread)
+        {
+            if (owner != nullptr || !object.owner.compare_exchange_strong(owner, thread))
+                return false;
+        }
+        object.recursion++;
+        object.signalState = 0;
+        return true;
+    }
+
+    // FastMutants: gives back a mutant taken by TryTakeMutant (a wait for all its objects that found one of
+    // the others taken meanwhile).
+    static void UntakeMutant(KernelObject& object)
+    {
+        if (--object.recursion == 0)
+        {
+            object.signalState = 1;
+            object.owner.store(nullptr);
+        }
+    }
+
     // Wakes the blocked waits after a signal of the object. Under g_dispatchMutex.
     static void WakeWaiters(const KernelObject& object)
     {
@@ -273,6 +314,11 @@ namespace kernel
 
     static bool IsSignaled(const KernelObject& object, GuestThread* thread)
     {
+        if (object.type == ObjectType::Mutant && FastMutants())
+        {
+            GuestThread* owner = object.owner.load();
+            return owner == nullptr || owner == thread;
+        }
         if (object.type == ObjectType::Mutant)
             return object.signalState > 0 || object.owner == thread;
         return object.signalState > 0;
@@ -303,11 +349,23 @@ namespace kernel
     uint32_t WaitTimeout(const ObjectPtr* objects, uint32_t count, bool waitAll, int64_t timeout100ns, bool infinite)
     {
         GuestThread* thread = CurrentThread();
+        if (FastMutants() && count == 1 && objects[0]->type == ObjectType::Mutant && TryTakeMutant(*objects[0], thread))
+        {
+            StoreSignalState(objects[0]);
+            return X_STATUS_WAIT_0;
+        }
         auto deadline = infinite && LeanWaits()
             ? std::chrono::steady_clock::time_point::max()
             : std::chrono::steady_clock::now() + std::chrono::nanoseconds(timeout100ns * 100);
 
         std::unique_lock lock(g_dispatchMutex);
+        const bool fast = FastMutants();
+        bool counted = false; // fast: counted in the objects' waiters, until the wait returns
+        auto uncount = [&] {
+            if (counted)
+                for (uint32_t i = 0; i < count; i++)
+                    objects[i]->waiters--;
+        };
         while (true)
         {
             if (waitAll)
@@ -315,13 +373,33 @@ namespace kernel
                 bool all = true;
                 for (uint32_t i = 0; i < count; i++)
                     all = all && IsSignaled(*objects[i], thread);
+                if (all && fast)
+                {
+                    // The mutants first: one may have been taken without the lock since it was looked at.
+                    uint32_t taken = 0;
+                    for (; taken < count; taken++)
+                        if (objects[taken]->type == ObjectType::Mutant && !TryTakeMutant(*objects[taken], thread))
+                            break;
+                    if (taken < count)
+                    {
+                        for (uint32_t i = 0; i < taken; i++)
+                            if (objects[i]->type == ObjectType::Mutant)
+                            {
+                                UntakeMutant(*objects[i]);
+                                WakeWaiters(*objects[i]);
+                            }
+                        all = false;
+                    }
+                }
                 if (all)
                 {
                     for (uint32_t i = 0; i < count; i++)
                     {
-                        Acquire(*objects[i], thread);
+                        if (!fast || objects[i]->type != ObjectType::Mutant)
+                            Acquire(*objects[i], thread);
                         StoreSignalState(objects[i]);
                     }
+                    uncount();
                     return X_STATUS_WAIT_0;
                 }
             }
@@ -329,27 +407,50 @@ namespace kernel
             {
                 for (uint32_t i = 0; i < count; i++)
                 {
+                    if (fast && objects[i]->type == ObjectType::Mutant)
+                    {
+                        if (!TryTakeMutant(*objects[i], thread))
+                            continue;
+                        StoreSignalState(objects[i]);
+                        uncount();
+                        return X_STATUS_WAIT_0 + i;
+                    }
                     if (IsSignaled(*objects[i], thread))
                     {
                         Acquire(*objects[i], thread);
                         StoreSignalState(objects[i]);
+                        uncount();
                         return X_STATUS_WAIT_0 + i;
                     }
                 }
             }
 
-            for (uint32_t i = 0; i < count; i++)
-                objects[i]->waiters++;
+            if (fast && !counted)
+            {
+                // Counted first, then one more look: a mutant given back without the lock before the count
+                // was seen is found free by it.
+                for (uint32_t i = 0; i < count; i++)
+                    objects[i]->waiters++;
+                counted = true;
+                continue;
+            }
+            if (!fast)
+                for (uint32_t i = 0; i < count; i++)
+                    objects[i]->waiters++;
             bool timedOut = false;
             if (infinite)
                 g_dispatchCv.wait(lock);
             else
                 timedOut = g_dispatchCv.wait_until(lock, deadline) == std::cv_status::timeout &&
                     std::chrono::steady_clock::now() >= deadline;
-            for (uint32_t i = 0; i < count; i++)
-                objects[i]->waiters--;
+            if (!fast)
+                for (uint32_t i = 0; i < count; i++)
+                    objects[i]->waiters--;
             if (timedOut)
+            {
+                uncount();
                 return X_STATUS_TIMEOUT;
+            }
         }
     }
 
@@ -408,6 +509,24 @@ namespace kernel
 
     bool ReleaseMutant(const ObjectPtr& object, int32_t* previous)
     {
+        if (FastMutants())
+        {
+            if (object->owner.load() != CurrentThread())
+                return false;
+            if (previous != nullptr)
+                *previous = object->recursion;
+            if (--object->recursion == 0)
+            {
+                object->signalState = 1;
+                object->owner.store(nullptr);
+                if (!LeanWaits() || object->waiters.load() != 0)
+                {
+                    std::lock_guard lock(g_dispatchMutex);
+                    g_dispatchCv.notify_all();
+                }
+            }
+            return true;
+        }
         std::lock_guard lock(g_dispatchMutex);
         if (object->owner != CurrentThread())
             return false;

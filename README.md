@@ -204,6 +204,8 @@ each pipeline's vertex shader is specialized for the descriptors of its draws (V
 pipeline's vertex shader is specialized for whether its draws have clip planes (Vulkan; for comparisons).
 `ROAN_PERF_HANDLES=0` looks up every handle of a wait, a release or a signal in the handle table under its lock,
 as before; by default a thread answers the handles it used lately from its own list (for comparisons).
+`ROAN_PERF_MUTANT=0` takes and gives back every mutant under the dispatcher lock, as before; by default a wait for
+a free mutant or one the thread owns, and the owner's release, take no lock (for comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 
