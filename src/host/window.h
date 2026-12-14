@@ -29,6 +29,10 @@ namespace host
     // Width and height in pixels of the window's drawing area; false before the window has one. A
     // minimized window keeps its last size. Follows resizes as the event loop sees them. Any thread.
     bool WindowPixelSize(uint32_t& width, uint32_t& height);
+    // The size in pixels the window's drawing area has once its creation has settled: a borderless window
+    // takes its display's whole mode, which the window may not report yet right after it is made. False
+    // without a window. Main thread.
+    bool SettledWindowPixelSize(uint32_t& width, uint32_t& height);
     // Pumps window events until the window is closed (returns true) or RequestQuit is called
     // (returns false). Alt+Enter switches between windowed and borderless; the windowed rectangle,
     // the maximized state and the mode go to the store as they change (saved by the caller). The

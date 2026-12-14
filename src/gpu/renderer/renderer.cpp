@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <condition_variable>
@@ -99,9 +100,19 @@ namespace gpu
         // follow it: each change of scale or sample count makes the surfaces again.
         constexpr auto kShapeSettle = std::chrono::milliseconds(300);
 
-        // The scale of the resolution scale asked for in a picture stretched that much wider or
-        // taller than 16:9 (gpu::PictureStretch), each axis lowered so that the largest surface fits
-        // the device's textures.
+        // The factor over the title's 1280x720 that gives a picture of that stretch (gpu::PictureStretch)
+        // `height` lines: height over the title's 720 times the stretch. A factor within 1e-5 of a hundredth
+        // is that hundredth, so that a height made from such a factor (the resolution_scale of earlier
+        // builds, 1 to 4 to the hundredth) gives its scale back to the bit.
+        float FactorForHeight(uint32_t height, Stretch stretch)
+        {
+            double factor = double(height) / (double(kVideoHeight) * double(stretch.y));
+            double hundredths = std::round(factor * 100.0) / 100.0;
+            return float(std::fabs(factor - hundredths) < 1e-5 ? hundredths : factor);
+        }
+
+        // The scale of the factor asked for in a picture stretched that much wider or taller than 16:9
+        // (gpu::PictureStretch), each axis lowered so that the largest surface fits the device's textures.
         Scale ChooseScale(float resolutionScale, Stretch stretch, const plume::RenderDevice& device)
         {
             float largest = float(device.getCapabilities().maxTextureSize);
@@ -253,31 +264,34 @@ namespace gpu
             bool operator==(const TargetMode&) const = default;
         };
 
-        // The targets follow the window and the settings (owner thread): Settings::resolutionScale
-        // and msaa as last set, the mode the targets are made for, and a mode waiting to settle.
-        float resolutionScale = 1.0f;
+        // The targets follow the window and the settings (owner thread): Settings::resolution and msaa
+        // as last set, the mode the targets are made for, and a mode waiting to settle.
+        uint32_t resolution = Settings::kAutoResolution;
         uint32_t msaa = 0;
         TargetMode mode;
         std::optional<TargetMode> pendingMode;
         std::chrono::steady_clock::time_point pendingSince;
         std::atomic<float> unstretchedScale{ 1.0f }; // the smaller of the targets' axes, for Renderer::UnstretchedScale
 
-        // The mode the window and the settings ask for: the settings' factor, or with auto the height
-        // the picture of that stretch is shown at in the window (Presenter::Shown) over the title's
-        // stretched by it, from 1 to 4. A window without an area keeps the current factor.
+        // The mode the window and the settings ask for: the factor of the settings' height, or with auto
+        // the height the picture of that stretch is shown at in the window (Presenter::Shown) over the
+        // title's stretched by it, from 1 to 4. A window without an area keeps the current factor.
         TargetMode WantedMode(Stretch stretch) const
         {
-            TargetMode wanted{ resolutionScale, stretch, msaa };
-            if (resolutionScale != Settings::kAutoResolutionScale)
+            TargetMode wanted{ 1.0f, stretch, msaa };
+            if (resolution != Settings::kAutoResolution)
+            {
+                wanted.factor = FactorForHeight(resolution, stretch);
                 return wanted;
+            }
             Presenter::Area shown = presenter->Shown(kVideoWidth, kVideoHeight, stretch);
             if (shown.height == 0)
             {
                 wanted.factor = mode.factor;
                 return wanted;
             }
-            wanted.factor = std::clamp(float(shown.height) / (kVideoHeight * stretch.y), Settings::kMinResolutionScale,
-                Settings::kMaxResolutionScale);
+            wanted.factor = std::clamp(float(shown.height) / (kVideoHeight * stretch.y), Settings::kMinAutoFactor,
+                Settings::kMaxAutoFactor);
             return wanted;
         }
 
@@ -456,7 +470,7 @@ namespace gpu
         impl->presenter = Presenter::Create(*impl->context, window, settings);
         if (!impl->presenter)
             return nullptr;
-        impl->resolutionScale = settings.resolutionScale;
+        impl->resolution = settings.resolution;
         impl->msaa = settings.msaa;
         impl->mode = impl->WantedMode(StartInWindowShape() ? Stretch{ settings.stretchX, settings.stretchY } : Stretch{});
         const Scale scale = ChooseScale(impl->mode.factor, impl->mode.stretch, impl->context->Device());
@@ -637,9 +651,9 @@ namespace gpu
         impl_->Post([impl = impl_.get(), vsync] { impl->presenter->SetVSync(vsync); });
     }
 
-    void Renderer::SetResolutionScale(float scale)
+    void Renderer::SetResolution(uint32_t height)
     {
-        impl_->Post([impl = impl_.get(), scale] { impl->resolutionScale = scale; });
+        impl_->Post([impl = impl_.get(), height] { impl->resolution = height; });
     }
 
     void Renderer::SetMultisampling(uint32_t msaa)

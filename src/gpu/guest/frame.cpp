@@ -219,13 +219,26 @@ namespace gpu
         uint32_t width = 0, height = 0;
         if (!host::WindowPixelSize(width, height))
             return {};
+        switch (::settings::GetAspectRatio())
+        {
+        case ::settings::AspectRatio::Auto:
+            break;
+        case ::settings::AspectRatio::Ratio16x9:
+            return {};
+        case ::settings::AspectRatio::Ratio16x10:
+            return { 1.0f, 10.0f / 9.0f };
+        case ::settings::AspectRatio::Ratio21x9:
+            return { 21.0f / 16.0f, 1.0f };
+        case ::settings::AspectRatio::Ratio32x9:
+            return { kMaxWideStretch, 1.0f };
+        }
         // The window's width over the width of a 16:9 picture of its height, and its height over the
         // height of a 16:9 picture of its width.
         float wide = float(width) * 9.0f / (float(height) * 16.0f);
         float tall = float(height) * 16.0f / (float(width) * 9.0f);
-        if (wide >= kMinWideStretch && ::settings::Ultrawide())
+        if (wide >= kMinWideStretch)
             return { std::min(wide, kMaxWideStretch), 1.0f };
-        if (tall >= kMinTallStretch && ::settings::FillTaller())
+        if (tall >= kMinTallStretch)
             return { 1.0f, std::min(tall, kMaxTallStretch) };
         return {};
     }

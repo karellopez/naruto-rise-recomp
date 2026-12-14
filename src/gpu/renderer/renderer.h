@@ -481,11 +481,11 @@ namespace gpu
         void SetVSync(bool vsync);
 
         // The image quality settings while running (the settings page), as in Settings. The resolution
-        // scale and the sample count apply between frames once they have stayed the same for a moment,
+        // and the sample count apply between frames once they have stayed the same for a moment,
         // as a window resize does (the surfaces are made again on first use, and a new sample count
         // makes its pipelines at the draws that need them); the others apply to what is posted after
         // them.
-        void SetResolutionScale(float scale);
+        void SetResolution(uint32_t height);
         void SetMultisampling(uint32_t msaa);
         void SetAnisotropy(uint32_t anisotropy);
         void SetTransparencyAa(bool on);

@@ -10,7 +10,7 @@
 
 <p align="center">
   A static recompilation of the Xbox 360 game for PC<br>
-  <strong>Direct3D 12 and Vulkan • Up to 4× internal resolution • Ultrawide up to 32:9 • 60 FPS and beyond</strong>
+  <strong>Direct3D 12 and Vulkan • Internal resolution up to 4320p • Ultrawide up to 32:9 • 60 FPS and beyond</strong>
 </p>
 
 <p align="center">
@@ -58,19 +58,19 @@ releases stay available until this one has its own.
 **Graphics**
 
 - **Direct3D 12** (default on Windows) or **Vulkan** (`ROAN_GPU_API=vulkan`, and the only one on Linux).
-- **Internal resolution** from 1× to 4× of the game's 1280×720 (fractions allowed), or **auto**: the size the
+- **Aspect ratio**: **auto**, the window's own shape from 4:3 to 32:9, or a fixed **16:9**, **16:10**, **21:9** or
+  **32:9**, centred with bars where the window's shape differs. Wider than 16:9 (ultrawide, up to 32:9), the
+  camera is widened and the picture shows more on the sides; taller (16:10 on the Steam Deck, down to 4:3), it
+  shows more above and below at the same width (Vert+), with the full-screen effects over the whole picture and
+  the HUD against the top and bottom edges. The menus, dialogues, videos and HUD keep their shape.
+- **Resolution**: the height of the picture the game is drawn at (720p, 800p, 1080p, 1440p, 4K, or any height
+  from 360 to 4320), its width following the aspect ratio (800p at 16:10 is 1280×800), or **auto**: the size the
   picture is shown at in the window. The picture is reduced to the window by area averaging.
-- **Ultrawide up to 32:9**: a window wider than 16:9 is filled at its own width, with the camera widened and
-  the menus, dialogues, videos and HUD kept in shape (or 16:9 with bars, if you prefer).
-- **Taller screens down to 4:3** (16:10 on the Steam Deck): a window taller than 16:9 is filled at its own
-  height, with the camera showing more above and below at the same width (Vert+), the full-screen effects
-  over the whole picture, the HUD against the top and bottom edges, and the menus and videos kept in shape
-  (or 16:9 with bars, if you prefer).
 - **Anti-aliasing**: the game's own 2× and 4× MSAA, or off, 2×, 4× or 8× in its place; **transparency
   anti-aliasing** for the cut-out edges of leaves, grass and hair.
 - **Anisotropic filtering** up to 16× on the game's textures.
 - **Interface edges at the internal resolution**: the menus' vector shapes are drawn at the rendering size.
-- **Image fit**: aspect, stretch, or integer scaling.
+- **Image fit** (in the settings file only): aspect, stretch, or integer scaling.
 - **Frame rate**: the game's own, the monitor's refresh rate, or any rate from 31 to 240 FPS. The game's logic
   keeps its original step (30 per second in the open world, 60 in fights); the frames in between are drawn by
   interpolating objects, poses and the camera, so game speed and timing stay those of the console.
@@ -157,13 +157,12 @@ in the port menu. An environment variable overrides a setting for one run withou
 
 | Setting | Variable | Values (default first) |
 | --- | --- | --- |
-| `video.resolution_scale` | `ROAN_RESOLUTION_SCALE` | `1` to `4` (fractions allowed), `"auto"` |
+| `video.aspect_ratio` | `ROAN_ASPECT_RATIO` | `auto`, `16:9`, `16:10`, `21:9`, `32:9` |
+| `video.resolution` | `ROAN_RESOLUTION` | `"auto"`, or the picture's height in pixels, `360` to `4320` |
 | `video.msaa` | `ROAN_MSAA` | `"game"`, `1` (off), `2`, `4`, `8` |
 | `video.anisotropy` | `ROAN_ANISOTROPY` | `"game"`, `1` (off), `2`, `4`, `8`, `16` |
 | `video.transparency_aa` | `ROAN_TRANSPARENCY_AA` | `false`, `true` |
-| `video.ultrawide` | `ROAN_ULTRAWIDE` | `true`, `false` |
-| `video.fill_taller` | `ROAN_FILL_TALLER` | `true`, `false` |
-| `video.image_fit` | `ROAN_IMAGE_FIT` | `aspect`, `stretch`, `integer` |
+| `video.image_fit` | `ROAN_IMAGE_FIT` | `aspect`, `stretch`, `integer` (not in the port menu) |
 | `video.display_gamma` | `ROAN_DISPLAY_GAMMA` | `tv`, `srgb` (applies at the next start) |
 | `video.frame_rate` | `ROAN_FRAME_RATE` | `"game"`, `"display"`, `31` to `240` |
 | `video.vsync` | `ROAN_VSYNC` | `true`, `false` |
@@ -176,6 +175,12 @@ in the port menu. An environment variable overrides a setting for one run withou
 | `game.language` | `ROAN_LANGUAGE` | `english`, `french`, `spanish`, `italian`, `german` |
 | `game.dlc_full_license` | `ROAN_DLC_FULL_LICENSE` | `false`, `true`: report every installed DLC pack as fully licensed (see [DLC packs](#dlc-packs)) |
 | `keyboard.*` | | one or two SDL key names per controller input |
+
+`video.aspect_ratio` and `video.resolution` replace the settings `video.ultrawide`, `video.fill_taller` and
+`video.resolution_scale` of earlier versions. A settings file of an earlier version is read once: the two new
+settings are chosen for the window the game starts in so that it shows the same picture as before (with both
+fills on, `auto`; with the picture kept at 16:9, `16:9`; the scale times the title's 720 lines times the
+picture's stretch, `800` for a scale of 1 at 16:10), and the file is written without the old keys.
 
 `video.display_gamma` is the display the game is told it shows on, which its gamma ramp is made for, as on the
 console: `tv` (an HDTV, BT.709) gives the contrast and dark shades the game was made with; `srgb` (a computer

@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -136,10 +137,10 @@ namespace ui::pages
             game::interpolation::clock::RequestRate(settings::FrameRate());
         }
 
-        void ApplyResolutionScale()
+        void ApplyResolution()
         {
             if (gpu::Renderer* renderer = gpu::ActiveRenderer())
-                renderer->SetResolutionScale(settings::ResolutionScale());
+                renderer->SetResolution(settings::Resolution());
         }
 
         void ApplyMultisampling()
@@ -158,12 +159,6 @@ namespace ui::pages
         {
             if (gpu::Renderer* renderer = gpu::ActiveRenderer())
                 renderer->SetTransparencyAa(settings::TransparencyAa());
-        }
-
-        void ApplyImageFit()
-        {
-            if (gpu::Renderer* renderer = gpu::ActiveRenderer())
-                renderer->SetImageFit(gpu::ToImageFit(settings::GetImageFit()));
         }
 
         std::string LockedBy(Setting setting)
@@ -249,25 +244,25 @@ namespace ui::pages
             return rates;
         }
 
-        // The resolution scales offered (0: auto), with a stored one that is not among them in its place.
-        std::vector<float> ResolutionScales()
+        // The resolutions offered, as the picture's height (0: auto), with a stored one that is not among them
+        // in its place.
+        std::vector<uint32_t> Resolutions()
         {
-            std::vector<float> scales = { 0.0f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f };
-            float stored = settings::ResolutionScale();
-            if (std::find(scales.begin(), scales.end(), stored) == scales.end())
-                scales.insert(std::find_if(scales.begin() + 1, scales.end(), [&](float scale) { return scale > stored; }),
+            std::vector<uint32_t> heights = { 0, 720, 800, 1080, 1440, 2160 };
+            uint32_t stored = settings::Resolution();
+            if (std::find(heights.begin(), heights.end(), stored) == heights.end())
+                heights.insert(std::find_if(heights.begin() + 1, heights.end(), [&](uint32_t height) { return height > stored; }),
                     stored);
-            return scales;
+            return heights;
         }
 
-        std::string ScaleName(float scale)
+        std::string ResolutionName(uint32_t height)
         {
-            if (scale == 0.0f)
-                return "AUTO";
-            char text[32];
-            std::snprintf(text, sizeof(text), "%gX (%dP)", double(scale), int(std::lround(720.0 * scale)));
-            return text;
+            return height == 0 ? "AUTO" : height == 2160 ? "4K" : std::to_string(height) + "P";
         }
+
+        // In the order of settings::AspectRatio.
+        constexpr const char* kAspectRatioNames[] = { "AUTO", "16:9", "16:10", "21:9", "32:9" };
 
         // A row choosing one of a list of numbers, 0 shown as zeroName and the others as "<n>X".
         Row LevelChoice(std::string label, std::string description, Setting setting, std::vector<uint32_t> levels,
@@ -391,27 +386,36 @@ namespace ui::pages
 
             rows.push_back(GameBar("BRIGHTNESS", "The game's brightness.", game::options::kBrightness, 6, 2, 10));
 
+            rows.push_back(PortChoice("ASPECT RATIO",
+                "The shape of the picture. AUTO: the shape of the screen or window (from 4:3 to 32:9). A fixed shape "
+                "is kept, centred, with black bars where the screen's shape differs. Wider than 16:9 shows more on "
+                "the sides, taller more above and below; menus, texts and videos keep their own proportions.",
+                Setting::AspectRatio,
+                [] { return std::vector<std::string>(std::begin(kAspectRatioNames), std::end(kAspectRatioNames)); },
+                [] { return int(settings::GetAspectRatio()); },
+                [](int index) { settings::SetAspectRatio(settings::AspectRatio(index)); }, nullptr));
+
             rows.push_back(PortChoice("RESOLUTION",
-                "The resolution the game is drawn at, as a multiple of its own 1280 x 720; in a window wider than "
-                "16:9 the width grows with the picture. AUTO: the size the picture is shown at in the window. "
+                "The height in pixels of the picture the game is drawn at; its width follows the aspect ratio (800P "
+                "at 16:10 is 1280 x 800, 1080P at 16:9 is 1920 x 1080). AUTO: the size the picture is shown at. "
                 "Higher is sharper and smoother, and costs more of the graphics card.",
-                Setting::ResolutionScale,
+                Setting::Resolution,
                 [] {
                     std::vector<std::string> names;
-                    for (float scale : ResolutionScales())
-                        names.push_back(ScaleName(scale));
+                    for (uint32_t height : Resolutions())
+                        names.push_back(ResolutionName(height));
                     return names;
                 },
                 [] {
-                    std::vector<float> scales = ResolutionScales();
-                    return int(std::find(scales.begin(), scales.end(), settings::ResolutionScale()) - scales.begin());
+                    std::vector<uint32_t> heights = Resolutions();
+                    return int(std::find(heights.begin(), heights.end(), settings::Resolution()) - heights.begin());
                 },
                 [](int index) {
-                    std::vector<float> scales = ResolutionScales();
-                    if (index >= 0 && index < int(scales.size()))
-                        settings::SetResolutionScale(scales[size_t(index)]);
+                    std::vector<uint32_t> heights = Resolutions();
+                    if (index >= 0 && index < int(heights.size()))
+                        settings::SetResolution(heights[size_t(index)]);
                 },
-                ApplyResolutionScale));
+                ApplyResolution));
 
             rows.push_back(LevelChoice("ANTI-ALIASING",
                 "Multisampling: smooths the edges of polygons. GAME: the game's own (4x on the scene). Lowered to "
@@ -431,29 +435,6 @@ namespace ui::pages
                 "game's own filters.",
                 Setting::Anisotropy, { 0, 1, 2, 4, 8, 16 }, "GAME", settings::Anisotropy, settings::SetAnisotropy,
                 ApplyAnisotropy));
-
-            Row wide = PortChoice("WIDE PICTURE",
-                "In a window wider than 16:9 (up to 32:9), the picture fills it and shows more on the sides. Off, "
-                "the picture keeps 16:9.",
-                Setting::Ultrawide, nullptr, [] { return settings::Ultrawide() ? 1 : 0; },
-                [](int value) { settings::SetUltrawide(value != 0); }, nullptr);
-            wide.control = Control::Toggle;
-            rows.push_back(std::move(wide));
-
-            Row tall = PortChoice("TALL PICTURE",
-                "In a window taller than 16:9 (down to 4:3, such as the Steam Deck's 16:10), the picture fills it "
-                "and shows more above and below. Off, the picture keeps 16:9.",
-                Setting::FillTaller, nullptr, [] { return settings::FillTaller() ? 1 : 0; },
-                [](int value) { settings::SetFillTaller(value != 0); }, nullptr);
-            tall.control = Control::Toggle;
-            rows.push_back(std::move(tall));
-
-            rows.push_back(PortChoice("IMAGE FIT",
-                "How the picture fills the window. KEEP ASPECT: as large as its shape allows. STRETCH: the whole "
-                "window. INTEGER: a whole multiple of its size, for sharp pixels.",
-                Setting::ImageFit, [] { return std::vector<std::string>{ "KEEP ASPECT", "STRETCH", "INTEGER" }; },
-                [] { return int(settings::GetImageFit()); },
-                [](int index) { settings::SetImageFit(settings::ImageFit(index)); }, ApplyImageFit));
 
             rows.push_back(PortChoice("GRAPHICS CARD", "The graphics card the game draws with.", Setting::Adapter,
                 [] {

@@ -264,6 +264,27 @@ namespace host
         return size != 0;
     }
 
+    bool SettledWindowPixelSize(uint32_t& width, uint32_t& height)
+    {
+        if (g_window == nullptr)
+            return false;
+        SDL_SyncWindow(g_window);
+        UpdatePixelSize();
+        if (g_borderless)
+        {
+            SDL_DisplayID display = SDL_GetDisplayForWindow(g_window);
+            const SDL_DisplayMode* mode = display != 0 ? SDL_GetCurrentDisplayMode(display) : nullptr;
+            if (mode != nullptr && mode->w > 0 && mode->h > 0)
+            {
+                float density = mode->pixel_density > 0.0f ? mode->pixel_density : 1.0f;
+                width = uint32_t(std::lround(float(mode->w) * density));
+                height = uint32_t(std::lround(float(mode->h) * density));
+                return true;
+            }
+        }
+        return WindowPixelSize(width, height);
+    }
+
     bool RunEventLoop()
     {
         SDL_Event event;

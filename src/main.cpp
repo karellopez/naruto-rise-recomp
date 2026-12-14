@@ -130,6 +130,12 @@ int main(int argc, char** argv)
 
     if (!host::CreateMainWindow("roan-xenon"))
         return 1;
+    // A settings file of an earlier build gets its picture settings from the window's shape, once.
+    {
+        uint32_t width = 0, height = 0;
+        host::SettledWindowPixelSize(width, height);
+        settings::MigrateWindowShape(width, height);
+    }
     settings::SetDisplayRefreshSource(host::DisplayRefreshMillihertz);
     // Without it the game runs with no menus of the port's (logged), and its own Options.
     if (ui::Initialize(host::MainWindow(), exeDir / "data" / "ui", *game))

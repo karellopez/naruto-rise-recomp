@@ -37,9 +37,10 @@ namespace gpu
     // switches (FromStore, settings.cpp).
     struct Settings
     {
-        static constexpr float kMinResolutionScale = 1.0f;
-        static constexpr float kMaxResolutionScale = 4.0f;
-        static constexpr float kAutoResolutionScale = 0.0f;
+        // The internal resolution's factor over the title's 1280x720 that "auto" chooses from.
+        static constexpr float kMinAutoFactor = 1.0f;
+        static constexpr float kMaxAutoFactor = 4.0f;
+        static constexpr uint32_t kAutoResolution = 0;
 
         // ROAN_GPU_API=d3d12|vulkan|none. d3d12 or vulkan picks the API; none turns the renderer off
         // (renderer below). Any other value, and d3d12 where it is not built (ROAN_D3D12, Windows only;
@@ -56,10 +57,11 @@ namespace gpu
         bool debugLayer = false; // ROAN_GPU_DEBUG=1: the API's debug layer
         bool syncValidation = false; // ROAN_GPU_DEBUG=sync: the debug layer, plus Vulkan's synchronization validation
         bool vsync = true;       // video.vsync: wait for the vertical blank when presenting
-        // video.resolution_scale: the internal resolution, as a factor of the title's 1280x720, 1 to 4
-        // (fractions allowed: 1.5 is 1920x1080); kAutoResolutionScale follows the size the picture is
-        // shown at in the window, from 1 to 4. Lowered to what the device's textures allow.
-        float resolutionScale = 1.0f;
+        // video.resolution: the height of the internal picture in pixels, its width following the
+        // picture's shape (720 at 16:9 is 1280x720, 800 at 16:10 is 1280x800); kAutoResolution follows the
+        // size the picture is shown at in the window, from 1 to 4 times the title's 720 lines (times the
+        // stretch). Lowered to what the device's textures allow.
+        uint32_t resolution = kAutoResolution;
         // video.msaa: the sample count of every surface the title makes multisampled (its own are 2
         // and 4; single-sampled ones stay so), 1, 2, 4 or 8; 0 keeps the title's. Lowered to what the
         // device supports.

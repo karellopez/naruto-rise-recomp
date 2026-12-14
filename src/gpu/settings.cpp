@@ -43,7 +43,7 @@ namespace gpu
         }
         settings.vsync = ::settings::VSync();
         settings.adapter = ::settings::Adapter();
-        settings.resolutionScale = ::settings::ResolutionScale();
+        settings.resolution = ::settings::Resolution();
         settings.msaa = ::settings::Multisampling();
         settings.anisotropy = ::settings::Anisotropy();
         settings.transparencyAa = ::settings::TransparencyAa();

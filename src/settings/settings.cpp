@@ -6,6 +6,7 @@
 
 #include "settings/settings.h"
 
+#include "gpu/gpu.h"
 #include "host/paths.h"
 #include "log.h"
 
@@ -22,6 +23,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <sstream>
 #include <string_view>
@@ -42,8 +44,8 @@ namespace settings
         constexpr int64_t kDisplayRate = -1;
         // The stored position of "center".
         constexpr int64_t kCenter = INT64_MIN;
-        // A Scale is stored in hundredths; "auto" as 0.
-        constexpr int64_t kScaleUnit = 100;
+        // The stored height of "auto".
+        constexpr int64_t kAutoHeight = 0;
 
         enum class Kind : uint8_t
         {
@@ -54,7 +56,7 @@ namespace settings
             Text,     // a string
             Choice,   // one of the option's choices (or its alias), stored as its index
             Keys,     // an array of one or two SDL scancode names ("" for an empty slot), stored packed
-            Scale,    // "auto" (0), or a number from minimum to maximum hundredths, stored in hundredths; outside, clamped
+            Height,   // "auto" (0), or an integer from minimum to maximum; outside, clamped
             Level,    // "game" (0), or one of the option's levels
         };
 
@@ -78,7 +80,7 @@ namespace settings
             const char* alias = nullptr; // Choice: another name read as choices[aliasIndex]
             int64_t aliasIndex = 0;
             std::span<const int64_t> levels = {}; // Level
-            int64_t minimum = 0, maximum = 0;     // Integer, Position, Scale
+            int64_t minimum = 0, maximum = 0;     // Integer, Position, Height
             const char* comment = nullptr;    // written above the key; lines separated by '\n'
         };
 
@@ -96,6 +98,8 @@ namespace settings
         constexpr const char* kWindowModes[] = { "windowed", "borderless" };
         // In the order of ImageFit.
         constexpr const char* kImageFits[] = { "aspect", "stretch", "integer" };
+        // In the order of AspectRatio.
+        constexpr const char* kAspectRatios[] = { "auto", "16:9", "16:10", "21:9", "32:9" };
         // In the order of DisplayGamma.
         constexpr const char* kDisplayGammas[] = { "tv", "srgb" };
         constexpr int64_t kMultisamplingLevels[] = { 1, 2, 4, 8 };
@@ -106,12 +110,11 @@ namespace settings
             kVSync,
             kFrameRate,
             kAdapter,
-            kResolutionScale,
+            kResolution,
             kMultisampling,
             kAnisotropy,
             kTransparencyAa,
-            kUltrawide,
-            kFillTaller,
+            kAspectRatio,
             kImageFit,
             kDisplayGamma,
             kWindowMode,
@@ -146,10 +149,11 @@ namespace settings
                 .apply = Apply::Restart, .defaultText = "",
                 .comment = "Graphics adapter, as named in the log; \"\": the default one. Applies at the next start.\n"
                            "ROAN_ADAPTER" },
-            { .table = "video", .key = "resolution_scale", .variable = "ROAN_RESOLUTION_SCALE", .kind = Kind::Scale,
-                .defaultNumber = kScaleUnit, .minimum = kScaleUnit, .maximum = 4 * kScaleUnit,
-                .comment = "The internal resolution as a multiple of the game's 1280x720, 1 to 4 (fractions allowed: 1.5\n"
-                           "is 1920x1080); \"auto\": the size the picture is shown at in the window. ROAN_RESOLUTION_SCALE" },
+            { .table = "video", .key = "resolution", .variable = "ROAN_RESOLUTION", .kind = Kind::Height,
+                .defaultNumber = kAutoHeight, .minimum = kMinResolution, .maximum = kMaxResolution,
+                .comment = "The height of the picture the game is drawn at, in pixels; its width follows the aspect\n"
+                           "ratio (720 at 16:9 is 1280x720, 800 at 16:10 is 1280x800, 1080 at 16:9 is 1920x1080).\n"
+                           "\"auto\": the size the picture is shown at in the window. 360 to 4320. ROAN_RESOLUTION" },
             { .table = "video", .key = "msaa", .variable = "ROAN_MSAA", .kind = Kind::Level,
                 .levels = kMultisamplingLevels,
                 .comment = "\"game\": the game's own multisampling (2x and 4x); 1 (off), 2, 4, 8: in place of it, lowered\n"
@@ -161,18 +165,17 @@ namespace settings
             { .table = "video", .key = "transparency_aa", .variable = "ROAN_TRANSPARENCY_AA", .kind = Kind::Bool,
                 .comment = "Smooth the cut-out edges of leaves, grass and hair (alpha to coverage) where multisampling\n"
                            "is on. true, false. ROAN_TRANSPARENCY_AA" },
-            { .table = "video", .key = "ultrawide", .variable = "ROAN_ULTRAWIDE", .kind = Kind::Bool, .defaultNumber = 1,
-                .comment = "Fill a window wider than 16:9 (up to 32:9) instead of showing bars. true, false.\n"
-                           "ROAN_ULTRAWIDE" },
-            { .table = "video", .key = "fill_taller", .variable = "ROAN_FILL_TALLER", .kind = Kind::Bool,
-                .defaultNumber = 1,
-                .comment = "Fill a window taller than 16:9 (down to 4:3, such as the Steam Deck's 16:10) instead of\n"
-                           "showing bars: the scene shows more above and below, the interface keeps its shape. No\n"
-                           "change on a 16:9 screen. true, false. ROAN_FILL_TALLER" },
+            { .table = "video", .key = "aspect_ratio", .variable = "ROAN_ASPECT_RATIO", .kind = Kind::Choice,
+                .choices = kAspectRatios,
+                .comment = "The shape of the picture. auto: the window's (from 4:3 to 32:9); 16:9, 16:10, 21:9, 32:9:\n"
+                           "that shape, centred, with bars where the window's differs. Wider than 16:9 shows more on the\n"
+                           "sides, taller more above and below; the interface and the videos keep their own shape.\n"
+                           "ROAN_ASPECT_RATIO" },
             { .table = "video", .key = "image_fit", .variable = "ROAN_IMAGE_FIT", .kind = Kind::Choice,
                 .choices = kImageFits,
                 .comment = "How the picture fills the window: aspect (the largest rectangle of its shape), stretch (the\n"
-                           "whole window), integer (the largest whole multiple of its size, else aspect). ROAN_IMAGE_FIT" },
+                           "whole window), integer (the largest whole multiple of its size, else aspect). Not in the\n"
+                           "port menu. ROAN_IMAGE_FIT" },
             { .table = "video", .key = "display_gamma", .variable = "ROAN_DISPLAY_GAMMA", .kind = Kind::Choice,
                 .apply = Apply::Restart, .choices = kDisplayGammas,
                 .comment = "The display the game prepares its colors for (the console's display gamma): tv (an HDTV,\n"
@@ -254,8 +257,8 @@ namespace settings
 
         struct Value
         {
-            // Every kind but Text: Bool 0/1, Rate (0 game, -1 display), Choice index, Keys packed, Scale
-            // hundredths (0 auto), Level (0 game).
+            // Every kind but Text: Bool 0/1, Rate (0 game, -1 display), Choice index, Keys packed, Height
+            // (0 auto), Level (0 game).
             int64_t number = 0;
             std::string text;   // Text
 
@@ -285,6 +288,28 @@ namespace settings
         bool g_unreadable = false; // the file exists but could not be read: never written
         bool g_changed = false;    // a setter changed a value since the last write
         uint32_t (*g_displayRefresh)() = nullptr;
+
+        // The keys of earlier builds that video.aspect_ratio and video.resolution replaced (MigrateWindowShape),
+        // as Load found them: never written again.
+        struct Retired
+        {
+            const char* key;
+            const char* replacedBy;
+        };
+        constexpr Retired kRetired[] = {
+            { "ultrawide", "aspect_ratio" },
+            { "fill_taller", "aspect_ratio" },
+            { "resolution_scale", "resolution" },
+        };
+        struct Migration
+        {
+            bool aspectRatio = false;   // the file has no video.aspect_ratio: chosen from the two below
+            bool resolution = false;    // the file has no video.resolution: chosen from the scale below
+            bool ultrawide = true;      // the earlier builds' defaults, for a key the file lacks too
+            bool fillTaller = true;
+            double scale = 1.0;         // 0: "auto"
+        };
+        std::optional<Migration> g_migration; // a file without the new keys, until MigrateWindowShape
 
         std::string Name(const Option& option)
         {
@@ -357,14 +382,7 @@ namespace settings
                     text += ", " + Quote(KeyName(KeyAt(value.number, 1)));
                 return text + "]";
             }
-            case Kind::Scale:
-            {
-                if (value.number == 0)
-                    return "\"auto\"";
-                char text[32];
-                std::snprintf(text, sizeof(text), "%g", double(value.number) / kScaleUnit);
-                return text;
-            }
+            case Kind::Height: return value.number == kAutoHeight ? "\"auto\"" : std::to_string(value.number);
             case Kind::Level: return value.number == 0 ? "\"game\"" : std::to_string(value.number);
             }
             return {};
@@ -434,28 +452,6 @@ namespace settings
             return !digits.empty() && *end == '\0';
         }
 
-        bool ParseNumber(std::string_view text, double& number)
-        {
-            std::string digits(text);
-            char* end = nullptr;
-            number = std::strtod(digits.c_str(), &end);
-            return !digits.empty() && *end == '\0';
-        }
-
-        // A scale, rounded to the hundredth.
-        Parsed ScaleFromNumber(const Option& option, double scale, Value& value)
-        {
-            if (!std::isfinite(scale))
-                return Parsed::Invalid;
-            double hundredths = std::round(scale * kScaleUnit);
-            int64_t clamped = int64_t(std::clamp(hundredths, double(option.minimum), double(option.maximum)));
-            value.number = clamped;
-            if (double(clamped) == hundredths)
-                return Parsed::Ok;
-            Log("settings: %s %g outside %g to %g, using %g", Name(option).c_str(), scale,
-                double(option.minimum) / kScaleUnit, double(option.maximum) / kScaleUnit, double(clamped) / kScaleUnit);
-            return Parsed::Adjusted;
-        }
 
         Parsed LevelFromNumber(const Option& option, int64_t level, Value& value)
         {
@@ -515,16 +511,13 @@ namespace settings
                 return Parsed::Invalid;
             case Kind::Keys:
                 return Parsed::Invalid;
-            case Kind::Scale:
-            {
+            case Kind::Height:
                 if (Equal(text, "auto"))
                 {
-                    value.number = 0;
+                    value.number = kAutoHeight;
                     return Parsed::Ok;
                 }
-                double scale = 0.0;
-                return ParseNumber(text, scale) ? ScaleFromNumber(option, scale, value) : Parsed::Invalid;
-            }
+                return ParseInteger(text, number) ? IntegerFromNumber(option, number, value) : Parsed::Invalid;
             case Kind::Level:
                 if (Equal(text, "game"))
                 {
@@ -597,11 +590,9 @@ namespace settings
                 if (const auto* array = node.as_array())
                     return KeysFromArray(*array, value);
                 return Parsed::Invalid;
-            case Kind::Scale:
+            case Kind::Height:
                 if (const auto* integer = node.as_integer())
-                    return ScaleFromNumber(option, double(integer->get()), value);
-                if (const auto* floating = node.as_floating_point())
-                    return ScaleFromNumber(option, floating->get(), value);
+                    return IntegerFromNumber(option, integer->get(), value);
                 // "auto"; a number in a string is not accepted.
                 if (const auto* string = node.as_string(); string != nullptr && Equal(string->get(), "auto"))
                     return FromText(option, string->get(), value);
@@ -628,6 +619,16 @@ namespace settings
         {
             for (const Option& option : kOptions)
                 if (table == option.table && key == option.key)
+                    return true;
+            return false;
+        }
+
+        bool IsRetiredKey(std::string_view table, std::string_view key)
+        {
+            if (table != "video")
+                return false;
+            for (const Retired& retired : kRetired)
+                if (key == retired.key)
                     return true;
             return false;
         }
@@ -664,6 +665,35 @@ namespace settings
                 Log("settings: version %lld is newer than this build's (%lld): the known keys are read, the "
                     "file is not written", (long long)version, (long long)kVersion);
             }
+
+            // The keys of earlier builds that the new picture keys replaced, when the file lacks the new ones.
+            const toml::node* videoNode = g_document.get("video");
+            const toml::table* video = videoNode != nullptr ? videoNode->as_table() : nullptr;
+            Migration migration;
+            migration.aspectRatio = video == nullptr || video->get(kOptions[kAspectRatio].key) == nullptr;
+            migration.resolution = video == nullptr || video->get(kOptions[kResolution].key) == nullptr;
+            if (video != nullptr && (migration.aspectRatio || migration.resolution))
+            {
+                if (const toml::node* node = video->get("ultrawide"); node != nullptr && node->as_boolean() != nullptr)
+                    migration.ultrawide = node->as_boolean()->get();
+                if (const toml::node* node = video->get("fill_taller"); node != nullptr && node->as_boolean() != nullptr)
+                    migration.fillTaller = node->as_boolean()->get();
+                if (const toml::node* node = video->get("resolution_scale"))
+                {
+                    if (const auto* integer = node->as_integer())
+                        migration.scale = double(integer->get());
+                    else if (const auto* floating = node->as_floating_point())
+                        migration.scale = floating->get();
+                    else if (const auto* string = node->as_string(); string != nullptr && Equal(string->get(), "auto"))
+                        migration.scale = 0.0;
+                    // The earlier builds' range, to the hundredth.
+                    if (migration.scale != 0.0)
+                        migration.scale = std::isfinite(migration.scale)
+                            ? std::clamp(std::round(migration.scale * 100.0) / 100.0, 1.0, 4.0) : 1.0;
+                }
+            }
+            if (migration.aspectRatio || migration.resolution)
+                g_migration = migration;
 
             for (size_t i = 0; i < kCount; i++)
             {
@@ -770,7 +800,7 @@ namespace settings
                     toml::table values, tables;
                     for (auto&& [key, node] : *known)
                     {
-                        if (IsKnownKey(table, key.str()))
+                        if (IsKnownKey(table, key.str()) || IsRetiredKey(table, key.str()))
                             continue;
                         (IsTableLike(node) ? tables : values).insert(key.str(), node);
                     }
@@ -812,13 +842,11 @@ namespace settings
             case Setting::VSync: return kVSync;
             case Setting::FrameRate: return kFrameRate;
             case Setting::Adapter: return kAdapter;
-            case Setting::ResolutionScale: return kResolutionScale;
+            case Setting::Resolution: return kResolution;
             case Setting::Multisampling: return kMultisampling;
             case Setting::Anisotropy: return kAnisotropy;
             case Setting::TransparencyAa: return kTransparencyAa;
-            case Setting::Ultrawide: return kUltrawide;
-            case Setting::FillTaller: return kFillTaller;
-            case Setting::ImageFit: return kImageFit;
+            case Setting::AspectRatio: return kAspectRatio;
             case Setting::Volume: return kVolume;
             case Setting::AudioDevice: return kAudioDevice;
             case Setting::MuteInBackground: return kMuteInBackground;
@@ -880,6 +908,7 @@ namespace settings
         g_newer = false;
         g_unreadable = false;
         g_changed = false;
+        g_migration.reset();
         std::string path = host::PathText(file);
 
         bool rewrite = false;
@@ -933,7 +962,62 @@ namespace settings
         }
 
         ApplyEnvironment();
-        if (rewrite && !g_newer && !g_unreadable)
+        // A file of an earlier build is written once the window's shape has chosen the new picture keys.
+        if (g_migration)
+            g_changed = rewrite || g_changed;
+        else if (rewrite && !g_newer && !g_unreadable)
+            Save();
+    }
+
+    void MigrateWindowShape(uint32_t width, uint32_t height)
+    {
+        if (!g_migration)
+            return;
+        const Migration migration = *g_migration;
+        g_migration.reset();
+        // The picture's stretch as the earlier builds made it (gpu::PictureStretch with video.ultrawide and
+        // video.fill_taller), and as the window's own shape (both on): aspect_ratio "auto".
+        auto stretchOf = [&](bool ultrawide, bool fillTaller) {
+            gpu::Stretch stretch;
+            if (width == 0 || height == 0)
+                return stretch;
+            float wide = float(width) * 9.0f / (float(height) * 16.0f);
+            float tall = float(height) * 16.0f / (float(width) * 9.0f);
+            if (wide >= gpu::kMinWideStretch && ultrawide)
+                stretch.x = std::min(wide, gpu::kMaxWideStretch);
+            else if (tall >= gpu::kMinTallStretch && fillTaller)
+                stretch.y = std::min(tall, gpu::kMaxTallStretch);
+            return stretch;
+        };
+        const gpu::Stretch before = stretchOf(migration.ultrawide, migration.fillTaller);
+        std::string summary;
+        if (migration.aspectRatio)
+        {
+            AspectRatio ratio = before == stretchOf(true, true) ? AspectRatio::Auto
+                : before == gpu::Stretch{}                     ? AspectRatio::Ratio16x9
+                                                               : AspectRatio::Auto;
+            g_stored[kAspectRatio] = Value{ int64_t(ratio) };
+            summary += std::string("video.aspect_ratio = \"") + kAspectRatios[size_t(ratio)] + "\" (from ultrawide = " +
+                (migration.ultrawide ? "true" : "false") + ", fill_taller = " + (migration.fillTaller ? "true" : "false") + ")";
+        }
+        if (migration.resolution)
+        {
+            // The scale multiplied the title's 720 lines and the picture's stretch: the same height.
+            int64_t lines = migration.scale == 0.0 ? kAutoHeight
+                : std::clamp<int64_t>(std::llround(720.0 * migration.scale * double(before.y)), kMinResolution, kMaxResolution);
+            g_stored[kResolution] = Value{ lines };
+            char scale[32];
+            std::snprintf(scale, sizeof(scale), "%g", migration.scale);
+            summary += std::string(summary.empty() ? "" : ", ") + "video.resolution = " + ValueText(kOptions[kResolution],
+                g_stored[kResolution]) + " (from resolution_scale = " + (migration.scale == 0.0 ? "\"auto\"" : scale) + ")";
+        }
+        // The effective values follow the stored ones unless a variable sets them for this run.
+        for (Id id : { kAspectRatio, kResolution })
+            if (!g_overridden[id])
+                std::atomic_ref<int64_t>(g_effective[id].number).store(g_stored[id].number, std::memory_order_relaxed);
+        Log("settings: a %ux%u window: %s", width, height, summary.c_str());
+        g_changed = true;
+        if (!g_newer && !g_unreadable)
             Save();
     }
 
@@ -1022,9 +1106,9 @@ namespace settings
         return g_effective[kAdapter].text;
     }
 
-    float ResolutionScale()
+    uint32_t Resolution()
     {
-        return float(Number(kResolutionScale)) / float(kScaleUnit);
+        return uint32_t(Number(kResolution));
     }
 
     uint32_t Multisampling()
@@ -1042,14 +1126,9 @@ namespace settings
         return Number(kTransparencyAa) != 0;
     }
 
-    bool Ultrawide()
+    AspectRatio GetAspectRatio()
     {
-        return Number(kUltrawide) != 0;
-    }
-
-    bool FillTaller()
-    {
-        return Number(kFillTaller) != 0;
+        return AspectRatio(Number(kAspectRatio));
     }
 
     ImageFit GetImageFit()
@@ -1194,12 +1273,10 @@ namespace settings
         Set(kAdapter, Value{ 0, adapter });
     }
 
-    void SetResolutionScale(float scale)
+    void SetResolution(uint32_t height)
     {
-        const Option& option = kOptions[kResolutionScale];
-        int64_t hundredths = scale == 0.0f ? 0
-            : std::clamp<int64_t>(int64_t(std::llround(double(scale) * kScaleUnit)), option.minimum, option.maximum);
-        Set(kResolutionScale, Value{ hundredths });
+        const Option& option = kOptions[kResolution];
+        Set(kResolution, Value{ height == 0 ? kAutoHeight : std::clamp<int64_t>(height, option.minimum, option.maximum) });
     }
 
     void SetMultisampling(uint32_t samples)
@@ -1221,19 +1298,9 @@ namespace settings
         Set(kTransparencyAa, Value{ on ? 1 : 0 });
     }
 
-    void SetUltrawide(bool on)
+    void SetAspectRatio(AspectRatio ratio)
     {
-        Set(kUltrawide, Value{ on ? 1 : 0 });
-    }
-
-    void SetFillTaller(bool on)
-    {
-        Set(kFillTaller, Value{ on ? 1 : 0 });
-    }
-
-    void SetImageFit(ImageFit fit)
-    {
-        Set(kImageFit, Value{ int64_t(fit) });
+        Set(kAspectRatio, Value{ int64_t(ratio) });
     }
 
     Language StoredGameLanguage()

@@ -41,11 +41,12 @@ namespace gpu
     // (16:10, the Steam Deck's screen, is 10/9).
     constexpr float kMinTallStretch = 1.01f;
     constexpr float kMaxTallStretch = 4.0f / 3.0f;
-    // The stretch of the guest's frame: the window's shape over 16:9, wider from kMinWideStretch to
-    // kMaxWideStretch with the setting video.ultrawide on, taller from kMinTallStretch to
-    // kMaxTallStretch with video.fill_taller on; none for a window closer to 16:9, no window, or the
-    // setting off. The guest always renders 1280x720: the Swap stretches the front buffer by this,
-    // and the game squeezes what it draws by the same amount (game/widescreen.cpp). Any thread.
+    // The stretch of the guest's frame: with the setting video.aspect_ratio "auto" the window's shape
+    // over 16:9, wider from kMinWideStretch to kMaxWideStretch, taller from kMinTallStretch to
+    // kMaxTallStretch, none for a window closer to 16:9 or no window; with a fixed aspect ratio, that
+    // ratio's over 16:9 (the present shows it with bars where the window's shape differs). The guest
+    // always renders 1280x720: the Swap stretches the front buffer by this, and the game squeezes what
+    // it draws by the same amount (game/widescreen.cpp). Any thread.
     Stretch PictureStretch();
     // The scale of the internal resolution the frames are drawn at, over the guest's 1280x720, on the
     // axis the picture is not stretched along (Renderer::UnstretchedScale), as of the last Swap; 1

@@ -15,7 +15,7 @@
 // value, or the variable's when it is set: what the accessors return). Load runs on the main thread
 // before any other thread exists. Afterwards the values change through the setters, on the main
 // thread (the window's as it moves, the others from the menu pages). The window's values and the text
-// values are read on the main thread only; the numbers (bool, rate, integer, choice, keys, scale, level) may be read
+// values are read on the main thread only; the numbers (bool, rate, integer, choice, keys, height, level) may be read
 // from any thread. A setter changes the stored value, and the effective one unless the option applies
 // at the next start; it does not apply the change: the caller tells the value's owner. Before Load the
 // accessors return the defaults.
@@ -42,12 +42,23 @@ namespace settings
         Borderless, // fullscreen on the window's monitor, without a display mode change
     };
 
-    // How the picture fills the window.
+    // How the picture fills the window (video.image_fit: in the file only, no longer in the port menu).
     enum class ImageFit : uint8_t
     {
         Aspect,  // the largest rectangle of its shape, with bars
         Stretch, // the whole window
         Integer, // the largest whole multiple of its size that fits, else as Aspect
+    };
+
+    // The shape of the picture (video.aspect_ratio).
+    enum class AspectRatio : uint8_t
+    {
+        Auto,      // the window's shape, from 4:3 to 32:9: wider than 16:9 shows more on the sides, taller more
+                   // above and below
+        Ratio16x9, // the game's own
+        Ratio16x10,
+        Ratio21x9,
+        Ratio32x9,
     };
 
     // The display the game is told it shows on (VdGetCurrentDisplayGamma), for which its gamma ramp
@@ -84,6 +95,13 @@ namespace settings
     // images must not depend on the user's settings. Main thread, once, in place of Load.
     void LoadDefaults();
 
+    // The settings of earlier builds that the shape of the window decided: video.ultrawide and
+    // video.fill_taller (now video.aspect_ratio), video.resolution_scale (now video.resolution, a height). When
+    // Load found a file without the new keys, they are chosen here, once, so that the window the game starts
+    // in shows the same picture as before, and the file is written without the old keys. Main thread, after
+    // the window is made and before the renderer and the guest start; the window's size in pixels.
+    void MigrateWindowShape(uint32_t width, uint32_t height);
+
     // Writes the stored values to the file given to Load, keeping the keys this build does not know.
     // Main thread. False when nothing was written (logged).
     bool Save();
@@ -101,9 +119,11 @@ namespace settings
     uint32_t FrameRate();
     // video.adapter: the graphics adapter as named in the log; empty for the default one.
     const std::string& Adapter();
-    // video.resolution_scale: the internal resolution over the title's 1280x720, 1 to 4 to the
-    // hundredth; 0 for "auto" (the size the picture is shown at).
-    float ResolutionScale();
+    // video.resolution: the height of the internal picture in pixels, its width following the aspect
+    // ratio (kMinResolution to kMaxResolution); 0 for "auto" (the size the picture is shown at).
+    uint32_t Resolution();
+    constexpr uint32_t kMinResolution = 360;
+    constexpr uint32_t kMaxResolution = 4320;
     // video.msaa: the sample count in place of the title's multisampled ones (1, 2, 4, 8); 0 for the
     // title's.
     uint32_t Multisampling();
@@ -112,10 +132,8 @@ namespace settings
     uint32_t Anisotropy();
     // video.transparency_aa: alpha to coverage for the alpha-tested draws into multisampled targets.
     bool TransparencyAa();
-    // video.ultrawide: a window wider than 16:9 is filled.
-    bool Ultrawide();
-    // video.fill_taller: a window taller than 16:9 is filled.
-    bool FillTaller();
+    // video.aspect_ratio.
+    AspectRatio GetAspectRatio();
     // video.image_fit.
     ImageFit GetImageFit();
     // video.display_gamma: the display the game makes its gamma ramp for. Applies at the next start.
@@ -157,13 +175,11 @@ namespace settings
         VSync,
         FrameRate,
         Adapter,
-        ResolutionScale,
+        Resolution,
         Multisampling,
         Anisotropy,
         TransparencyAa,
-        Ultrawide,
-        FillTaller,
-        ImageFit,
+        AspectRatio,
         Volume,
         AudioDevice,
         MuteInBackground,
@@ -185,15 +201,13 @@ namespace settings
     // The stored adapter and language: what the next start uses.
     const std::string& StoredAdapter();
     void SetAdapter(const std::string& adapter);
-    // 0 for "auto"; otherwise clamped to 1 to 4 and rounded to the hundredth.
-    void SetResolutionScale(float scale);
+    // 0 for "auto"; otherwise clamped to kMinResolution to kMaxResolution.
+    void SetResolution(uint32_t height);
     // 0 for the title's; a value that is not a level is ignored.
     void SetMultisampling(uint32_t samples);
     void SetAnisotropy(uint32_t anisotropy);
     void SetTransparencyAa(bool on);
-    void SetUltrawide(bool on);
-    void SetFillTaller(bool on);
-    void SetImageFit(ImageFit fit);
+    void SetAspectRatio(AspectRatio ratio);
     Language StoredGameLanguage();
     void SetGameLanguage(Language language);
     void SetVolume(uint32_t volume);
