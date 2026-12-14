@@ -186,6 +186,9 @@ Vulkan validation layer) and `ROAN_TRACE=1` (kernel call tracing) are read from 
 `ROAN_PERF_UNTILE=0` reads the levels of the game's textures block by block, as before the faster reading in
 runs (for comparisons). `ROAN_PERF_LISTS=0` keeps four command lists in place of eight, so the GPU thread
 waits for the GPU to finish a frame before it records the next, as before (for comparisons).
+`ROAN_PERF_KEEP=0` draws the title's depth-only draws and its draws without depth and stencil in a framebuffer of
+their own targets, as before; by default they stay in the last draw's framebuffer, writing nothing to its other
+target (for comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 

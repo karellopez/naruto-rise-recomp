@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdlib>
 #include <cstring>
 
 namespace gpu
@@ -44,6 +45,17 @@ namespace gpu
                 LOG_ONCE("gpu: a blend uses both the constant color and the constant alpha; the color is used");
             alphaOnly = alpha && !color;
             return color || alpha;
+        }
+
+        // A draw that leaves out one target of the framebuffer the last draw bound is drawn in that
+        // framebuffer (Draws::Draw). ROAN_PERF_KEEP=0: in a framebuffer of its own targets, as before.
+        bool KeepTargets()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_PERF_KEEP");
+                return value == nullptr || std::strcmp(value, "0") != 0;
+            }();
+            return on;
         }
 
         bool Same(const VertexStreams& a, const VertexStreams& b)
@@ -136,6 +148,37 @@ namespace gpu
             (op.state.blendControl & kColorBlendMask) == kOpaqueColorBlend;
         if (alphaToCoverage)
             key.state.alphaToCoverage = 1;
+        // The title alternates draws with both targets, draws without the depth-stencil (depth and
+        // stencil off) and depth-only draws (no color target) on the same surfaces, and a framebuffer
+        // of other targets ends the render pass, with a barrier that waits for the GPU's draws so far.
+        // A draw that leaves out the depth-stencil or the color target of the last draw's framebuffer
+        // (the same size and sample count) is drawn in that framebuffer instead: without the depth
+        // and stencil test, or with no color written (a depth-only draw has no pixel shader of its own
+        // to write one, and no alpha to coverage, which would take a coverage from it), it writes what
+        // it writes alone.
+        SurfaceDesc color = op.color;
+        SurfaceDesc depth = op.depth;
+        if (KeepTargets() && targets_.HasLastDraw())
+        {
+            const SurfaceDesc& lastColor = targets_.LastColor();
+            const SurfaceDesc& lastDepth = targets_.LastDepth();
+            if (op.color.key != 0 && op.depth.key == 0 && lastColor == op.color && lastDepth.key != 0 &&
+                lastDepth.width == op.color.width && lastDepth.height == op.color.height &&
+                targets_.HostSamples(lastDepth.samples) == key.samples)
+            {
+                depth = lastDepth;
+                key.targets |= 2;
+            }
+            else if (op.color.key == 0 && op.depth.key != 0 && lastDepth == op.depth && lastColor.key != 0 &&
+                lastColor.width == op.depth.width && lastColor.height == op.depth.height &&
+                targets_.HostSamples(lastColor.samples) == key.samples && key.state.alphaToCoverage == 0)
+            {
+                color = lastColor;
+                key.targets |= 1;
+                key.state.colorMask = 0;
+                key.state.blendControl = 0x00010001; // no blending: the mask writes nothing either way
+            }
+        }
         const plume::RenderPipeline* pipeline = pipelines_->Get(key, *op.input);
         if (pipeline == nullptr)
             return;
@@ -240,7 +283,7 @@ namespace gpu
             shared.textureCube[slot] = binding.textureCube;
             shared.sampler[slot] = binding.sampler;
         }
-        targets_.BindForDraw(list, op.color, op.depth);
+        targets_.BindForDraw(list, color, depth);
 
         DrawConstants constants;
         constants.vertex = Constants(vertexConstants_, vertexRing_, op.vertexConstants);

@@ -119,6 +119,11 @@ namespace gpu
         // Binds the targets of a draw (either may have key 0), recording the barriers that put
         // them in the layouts it writes.
         void BindForDraw(plume::RenderCommandList& list, const SurfaceDesc& color, const SurfaceDesc& depth);
+        // The targets the last draw bound (key 0: none), while their framebuffer is kept: the next draw
+        // with the same descriptions keeps the render pass going.
+        bool HasLastDraw() const { return lastDraw_.framebuffer != nullptr; }
+        const SurfaceDesc& LastColor() const { return lastDraw_.color; }
+        const SurfaceDesc& LastDepth() const { return lastDraw_.depth; }
 
         // Puts a resolved texture in SHADER_READ for its readers (the draws, the present), recording
         // the barrier only when it is not there yet.
