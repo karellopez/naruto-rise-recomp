@@ -334,6 +334,21 @@ the command list instead.
 - `VulkanCommandList::setCullMode`, `setDepthBiasEnable`, `setDepthState` and `setStencilState` set them (with
   `setDepthBias` for the bias itself). Members of the Vulkan list only, as in 0005.
 
+### 0010: Vulkan graphics pipeline libraries
+
+A pipeline compiled at its first draw holds the frame up for 10 to 100 ms. With
+`VK_EXT_graphics_pipeline_library` the parts of a pipeline (vertex input, pre-rasterization shaders, fragment
+shader, fragment output) can be compiled ahead as libraries and linked at the draw, which drivers with fast
+linking (RADV among them) do in a fraction of a millisecond.
+
+- The device enables `VK_EXT_graphics_pipeline_library` and its feature when the driver has it with
+  `graphicsPipelineLibraryFastLinking`: `VulkanDevice::graphicsPipelineLibrarySupported`.
+- `RenderGraphicsPipelineDesc::libraryParts` (`RenderPipelineLibraryPart` bits) makes a library of those parts
+  only: the stages and state structures of the other parts are left out, and the parts that need the render
+  target state (all but the vertex input) get the desc's compatible render pass.
+- `RenderGraphicsPipelineDesc::libraries` (`librariesCount`) links libraries into a pipeline, without link-time
+  optimization; the desc then gives only the pipeline layout and the render target formats and sample count.
+
 ## XenosRecomp
 
 Findings from the shaders of Naruto: Rise of a Ninja (`game/xeshader.sdb`: 4,467 containers, 3,322 unique,

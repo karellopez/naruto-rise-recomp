@@ -74,6 +74,16 @@ namespace gpu
         return Find(key) != nullptr;
     }
 
+    std::vector<uint64_t> ShaderCache::Keys() const
+    {
+        std::vector<uint64_t> keys;
+        keys.reserve(g_shaderCacheEntryCount);
+        for (size_t i = 0; i < g_shaderCacheEntryCount; i++)
+            if (Find(g_shaderCacheEntries[i].hash) != nullptr)
+                keys.push_back(g_shaderCacheEntries[i].hash);
+        return keys;
+    }
+
     std::vector<uint8_t> ShaderCache::Code(uint64_t key) const
     {
         const ShaderCacheEntry* entry = Find(key);

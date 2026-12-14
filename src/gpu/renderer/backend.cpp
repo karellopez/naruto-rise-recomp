@@ -547,6 +547,12 @@ namespace gpu
         return vulkan != nullptr && vulkan->extendedDynamicStateSupported;
     }
 
+    bool HasPipelineLibraries(plume::RenderDevice& device)
+    {
+        auto* vulkan = dynamic_cast<plume::VulkanDevice*>(&device);
+        return vulkan != nullptr && vulkan->graphicsPipelineLibrarySupported;
+    }
+
     void SetDynamicDrawState(plume::RenderCommandList& list, const DynamicDrawState& state,
         const std::optional<DynamicDrawState>& last)
     {

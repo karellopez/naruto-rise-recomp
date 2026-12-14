@@ -130,6 +130,9 @@ namespace gpu
     // the command list (Vulkan: VK_EXT_extended_dynamic_state and VK_EXT_extended_dynamic_state2, Plume's
     // dynamicRasterDepthStencilEnabled).
     bool HasDynamicDrawState(plume::RenderDevice& device);
+    // Whether the device makes pipeline libraries and links them quickly (Vulkan: VK_EXT_graphics_pipeline_library
+    // with fast linking; Plume's libraryParts and libraries).
+    bool HasPipelineLibraries(plume::RenderDevice& device);
 
     // The draw state of pipelines made with dynamicRasterDepthStencilEnabled, set on the command list; the
     // values the same pipeline would otherwise hold.

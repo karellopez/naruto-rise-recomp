@@ -1,0 +1,218 @@
+diff --git a/plume_render_interface_types.h b/plume_render_interface_types.h
+index 7c0063d..4c13e54 100644
+--- a/plume_render_interface_types.h
++++ b/plume_render_interface_types.h
+@@ -1322,6 +1322,23 @@ namespace plume {
+         // its compare and write masks are dynamic state, set on the command list (VulkanCommandList::setCullMode
+         // and the others) instead of baked into the pipeline. The desc's values of them are not used.
+         bool dynamicRasterDepthStencilEnabled = false;
++        // Vulkan with VK_EXT_graphics_pipeline_library (VulkanDevice::graphicsPipelineLibrarySupported):
++        // libraryParts (RenderPipelineLibraryPart bits) makes a pipeline library of those parts of the state
++        // only; the desc's members of the other parts are not used. libraries (librariesCount of them, one per
++        // part, together all four) are linked into a pipeline instead, without link-time optimization: the desc
++        // gives only the pipeline layout and the render target formats and sample count then.
++        uint32_t libraryParts = 0;
++        const RenderPipeline *const *libraries = nullptr;
++        uint32_t librariesCount = 0;
++    };
++
++    // The parts of a graphics pipeline's state a library holds (RenderGraphicsPipelineDesc::libraryParts),
++    // as in VK_EXT_graphics_pipeline_library.
++    enum RenderPipelineLibraryPart : uint32_t {
++        RENDER_PIPELINE_LIBRARY_VERTEX_INPUT = 0x1,      // input slots and elements, topology
++        RENDER_PIPELINE_LIBRARY_PRE_RASTERIZATION = 0x2, // vertex (and geometry) shader, rasterization state
++        RENDER_PIPELINE_LIBRARY_FRAGMENT_SHADER = 0x4,   // pixel shader, depth and stencil state
++        RENDER_PIPELINE_LIBRARY_FRAGMENT_OUTPUT = 0x8,   // blending, render target formats, multisampling
+     };
+ 
+     struct RenderRaytracingPipelineLibrarySymbol {
+diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
+index 92bc2f0..ee505b1 100644
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -81,6 +81,7 @@ namespace plume {
+         VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME,
+         VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME,
+         VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME,
++        VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME,
+         // Vulkan spec requires this to be enabled if supported by the driver.
+         VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME,
+     };
+@@ -1423,6 +1424,18 @@ namespace plume {
+     VulkanGraphicsPipeline::VulkanGraphicsPipeline(VulkanDevice *device, const RenderGraphicsPipelineDesc &desc) : VulkanPipeline(device, Type::Graphics) {
+         assert(desc.pipelineLayout != nullptr);
+ 
++        // A whole pipeline holds every part of the state; a library only its own parts; a pipeline linked
++        // from libraries none (they come from the libraries).
++        const bool linking = desc.librariesCount > 0;
++        assert(!linking || (desc.libraryParts == 0 && device->graphicsPipelineLibrarySupported));
++        assert(desc.libraryParts == 0 || device->graphicsPipelineLibrarySupported);
++        assert(!desc.dynamicRasterDepthStencilEnabled || device->extendedDynamicStateSupported);
++        const uint32_t parts = linking ? 0u : (desc.libraryParts != 0 ? desc.libraryParts : 0xFu);
++        const bool vertexInputPart = (parts & RENDER_PIPELINE_LIBRARY_VERTEX_INPUT) != 0;
++        const bool preRasterizationPart = (parts & RENDER_PIPELINE_LIBRARY_PRE_RASTERIZATION) != 0;
++        const bool fragmentShaderPart = (parts & RENDER_PIPELINE_LIBRARY_FRAGMENT_SHADER) != 0;
++        const bool fragmentOutputPart = (parts & RENDER_PIPELINE_LIBRARY_FRAGMENT_OUTPUT) != 0;
++
+         thread_local std::vector<VkPipelineShaderStageCreateInfo> stages;
+         stages.clear();
+ 
+@@ -1432,7 +1445,7 @@ namespace plume {
+         fillSpecInfo(desc.specConstants, desc.specConstantsCount, specInfo, specEntries.data(), specData.data());
+ 
+         const VkSpecializationInfo *pSpecInfo = (specInfo.mapEntryCount > 0) ? &specInfo : nullptr;
+-        if (desc.vertexShader != nullptr) {
++        if (desc.vertexShader != nullptr && preRasterizationPart) {
+             const VulkanShader *vertexShader = static_cast<const VulkanShader *>(desc.vertexShader);
+             VkPipelineShaderStageCreateInfo stageInfo = {};
+             stageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+@@ -1443,7 +1456,7 @@ namespace plume {
+             stages.emplace_back(stageInfo);
+         }
+ 
+-        if (desc.geometryShader != nullptr) {
++        if (desc.geometryShader != nullptr && preRasterizationPart) {
+             const VulkanShader *geometryShader = static_cast<const VulkanShader *>(desc.geometryShader);
+             VkPipelineShaderStageCreateInfo stageInfo = {};
+             stageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+@@ -1454,7 +1467,7 @@ namespace plume {
+             stages.emplace_back(stageInfo);
+         }
+ 
+-        if (desc.pixelShader != nullptr) {
++        if (desc.pixelShader != nullptr && fragmentShaderPart) {
+             const VulkanShader *pixelShader = static_cast<const VulkanShader *>(desc.pixelShader);
+             VkPipelineShaderStageCreateInfo stageInfo = {};
+             stageInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+@@ -1659,27 +1672,60 @@ namespace plume {
+             renderTargetFormats[i] = toVk(desc.renderTargetFormat[i]);
+         }
+ 
+-        renderPass = createRenderPass(device, renderTargetFormats.data(), desc.renderTargetCount, toVk(desc.depthTargetFormat), VkSampleCountFlagBits(desc.multisampling.sampleCount));
+-        if (renderPass == VK_NULL_HANDLE) {
+-            return;
++        // A library of the vertex input alone has no render pass state.
++        if (linking || preRasterizationPart || fragmentShaderPart || fragmentOutputPart) {
++            renderPass = createRenderPass(device, renderTargetFormats.data(), desc.renderTargetCount, toVk(desc.depthTargetFormat), VkSampleCountFlagBits(desc.multisampling.sampleCount));
++            if (renderPass == VK_NULL_HANDLE) {
++                return;
++            }
+         }
+ 
+         const VulkanPipelineLayout *pipelineLayout = static_cast<const VulkanPipelineLayout *>(desc.pipelineLayout);
+         VkGraphicsPipelineCreateInfo pipelineInfo = {};
+         pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+-        pipelineInfo.pStages = stages.data();
++        pipelineInfo.pStages = !stages.empty() ? stages.data() : nullptr;
+         pipelineInfo.stageCount = uint32_t(stages.size());
+-        pipelineInfo.pVertexInputState = &vertexInput;
+-        pipelineInfo.pInputAssemblyState = &inputAssembly;
+-        pipelineInfo.pViewportState = &viewportState;
+-        pipelineInfo.pRasterizationState = &rasterization;
+-        pipelineInfo.pMultisampleState = &multisampling;
+-        pipelineInfo.pColorBlendState = &colorBlend;
+-        pipelineInfo.pDepthStencilState = &depthStencil;
+-        pipelineInfo.pDynamicState = &dynamicState;
++        pipelineInfo.pVertexInputState = vertexInputPart ? &vertexInput : nullptr;
++        pipelineInfo.pInputAssemblyState = vertexInputPart ? &inputAssembly : nullptr;
++        pipelineInfo.pViewportState = preRasterizationPart ? &viewportState : nullptr;
++        pipelineInfo.pRasterizationState = preRasterizationPart ? &rasterization : nullptr;
++        pipelineInfo.pMultisampleState = (preRasterizationPart || fragmentShaderPart || fragmentOutputPart) ? &multisampling : nullptr;
++        pipelineInfo.pColorBlendState = fragmentOutputPart ? &colorBlend : nullptr;
++        pipelineInfo.pDepthStencilState = fragmentShaderPart ? &depthStencil : nullptr;
++        pipelineInfo.pDynamicState = !linking ? &dynamicState : nullptr;
+         pipelineInfo.layout = pipelineLayout->vk;
+         pipelineInfo.renderPass = renderPass;
+ 
++        // VK_EXT_graphics_pipeline_library: a library of some parts, or a pipeline linked from libraries.
++        VkGraphicsPipelineLibraryCreateInfoEXT libraryInfo = {};
++        thread_local std::vector<VkPipeline> libraryHandles;
++        VkPipelineLibraryCreateInfoKHR linkInfo = {};
++        if (desc.libraryParts != 0) {
++            libraryInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT;
++            libraryInfo.flags = (vertexInputPart ? VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT : 0) |
++                (preRasterizationPart ? VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT : 0) |
++                (fragmentShaderPart ? VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT : 0) |
++                (fragmentOutputPart ? VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT : 0);
++            pipelineInfo.pNext = &libraryInfo;
++            pipelineInfo.flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR;
++        }
++        else if (linking) {
++            libraryHandles.clear();
++            for (uint32_t i = 0; i < desc.librariesCount; i++) {
++                const VulkanGraphicsPipeline *library = static_cast<const VulkanGraphicsPipeline *>(desc.libraries[i]);
++                if ((library == nullptr) || (library->vk == VK_NULL_HANDLE)) {
++                    return;
++                }
++
++                libraryHandles.emplace_back(library->vk);
++            }
++
++            linkInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR;
++            linkInfo.libraryCount = uint32_t(libraryHandles.size());
++            linkInfo.pLibraries = libraryHandles.data();
++            pipelineInfo.pNext = &linkInfo;
++        }
++
+         VkResult res = vkCreateGraphicsPipelines(device->vk, device->pipelineCache, 1, &pipelineInfo, nullptr, &vk);
+         if (res != VK_SUCCESS) {
+             fprintf(stderr, "vkCreateGraphicsPipelines failed with error code 0x%X.\n", res);
+@@ -4097,6 +4143,14 @@ namespace plume {
+             featuresChain = &extendedDynamicState2Features;
+         }
+ 
++        VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT graphicsPipelineLibraryFeatures = {};
++        const bool graphicsPipelineLibraryFound = supportedOptionalExtensions.find(VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME) != supportedOptionalExtensions.end() && supportedOptionalExtensions.find(VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME) != supportedOptionalExtensions.end();
++        if (graphicsPipelineLibraryFound) {
++            graphicsPipelineLibraryFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT;
++            graphicsPipelineLibraryFeatures.pNext = featuresChain;
++            featuresChain = &graphicsPipelineLibraryFeatures;
++        }
++
+         VkPhysicalDeviceFeatures2 deviceFeatures = {};
+         deviceFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+         deviceFeatures.pNext = featuresChain;
+@@ -4112,6 +4166,16 @@ namespace plume {
+             vkGetPhysicalDeviceProperties2(physicalDevice, &deviceProperties2);
+         }
+ 
++        VkPhysicalDeviceGraphicsPipelineLibraryPropertiesEXT graphicsPipelineLibraryProperties = {};
++        if (graphicsPipelineLibraryFeatures.graphicsPipelineLibrary) {
++            graphicsPipelineLibraryProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_PROPERTIES_EXT;
++
++            VkPhysicalDeviceProperties2 deviceProperties2 = {};
++            deviceProperties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
++            deviceProperties2.pNext = &graphicsPipelineLibraryProperties;
++            vkGetPhysicalDeviceProperties2(physicalDevice, &deviceProperties2);
++        }
++
+         const bool sampleLocationsFound = supportedOptionalExtensions.find(VK_EXT_SAMPLE_LOCATIONS_EXTENSION_NAME) != supportedOptionalExtensions.end();
+         if (sampleLocationsFound) {
+             sampleLocationProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SAMPLE_LOCATIONS_PROPERTIES_EXT;
+@@ -4180,6 +4244,13 @@ namespace plume {
+             createDeviceChain = &extendedDynamicState2Features;
+         }
+ 
++        // Fast linking: a pipeline linked from libraries without link-time optimization is made quickly.
++        graphicsPipelineLibrarySupported = graphicsPipelineLibraryFeatures.graphicsPipelineLibrary && graphicsPipelineLibraryProperties.graphicsPipelineLibraryFastLinking;
++        if (graphicsPipelineLibrarySupported) {
++            graphicsPipelineLibraryFeatures.pNext = createDeviceChain;
++            createDeviceChain = &graphicsPipelineLibraryFeatures;
++        }
++
+         // Retrieve the information for the queue families.
+         uint32_t queueFamilyCount = 0;
+         vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &queueFamilyCount, nullptr);
+diff --git a/plume_vulkan.h b/plume_vulkan.h
+index 38add61..75a0598 100644
+--- a/plume_vulkan.h
++++ b/plume_vulkan.h
+@@ -455,6 +455,8 @@ namespace plume {
+         bool nullDescriptorSupported = false;
+         // VK_EXT_extended_dynamic_state and VK_EXT_extended_dynamic_state2 (dynamicRasterDepthStencilEnabled).
+         bool extendedDynamicStateSupported = false;
++        // VK_EXT_graphics_pipeline_library with fast linking (RenderGraphicsPipelineDesc::libraryParts, libraries).
++        bool graphicsPipelineLibrarySupported = false;
+         // The cache graphics and compute pipelines are created through; none until resetPipelineCache.
+         VkPipelineCache pipelineCache = VK_NULL_HANDLE;
+ 

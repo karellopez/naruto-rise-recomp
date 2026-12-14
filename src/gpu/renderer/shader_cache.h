@@ -50,6 +50,8 @@ namespace gpu
 
         // Whether the shader database has a shader with the key in this format.
         bool Has(uint64_t key) const;
+        // The keys of every shader with code in this format, in the table's order.
+        std::vector<uint64_t> Keys() const;
         // Tells this build's shaders in this format from another build's (XXH3-64 of the compressed
         // cache).
         uint64_t Hash() const { return hash_; }

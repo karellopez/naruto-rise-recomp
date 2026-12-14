@@ -209,6 +209,11 @@ a free mutant or one the thread owns, and the owner's release, take no lock (for
 `ROAN_PERF_DYNAMIC=0` bakes the cull mode, the depth bias and the depth and stencil state into the pipelines, as
 before; by default the draws set them on the command list, so that draws which differ only there share a pipeline
 (Vulkan with VK_EXT_extended_dynamic_state 1 and 2; for comparisons).
+`ROAN_PERF_LIBRARIES=0` makes the whole pipeline of a draw that has none ready at the draw, as before (a hitch of
+10 to 40 ms each on a first visit); by default the vertex and pixel shaders of the shader cache are made into
+pipeline libraries in the background ahead of the draws (kept in the pipeline cache), and such a draw links its
+libraries in a fraction of a millisecond while its whole pipeline is made in the background (Vulkan with
+VK_EXT_graphics_pipeline_library and dynamic state; for comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 

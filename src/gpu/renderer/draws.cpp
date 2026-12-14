@@ -87,11 +87,24 @@ namespace gpu
 
         // The cull mode, the depth bias and the depth and stencil state of the draws set on the command list
         // (dynamic state) instead of held by their pipelines, so that draws which differ only there share a
-        // pipeline: fewer pipelines to make. The same values. ROAN_PERF_DYNAMIC=0: in the pipelines, as before.
+        // pipeline: fewer pipelines to make, and their parts can be libraries made ahead (Pipelines). The same
+        // values. ROAN_PERF_DYNAMIC=0: in the pipelines, as before (and no pipeline libraries).
         bool DynamicState()
         {
             static const bool on = [] {
                 const char* value = std::getenv("ROAN_PERF_DYNAMIC");
+                return value == nullptr || std::strcmp(value, "0") != 0;
+            }();
+            return on;
+        }
+
+        // Pipeline libraries (Pipelines), on top of dynamic state: a draw whose pipeline is not ready links one
+        // from libraries made ahead instead of waiting for the driver to compile it. ROAN_PERF_LIBRARIES=0: a
+        // draw makes its whole pipeline, as before.
+        bool PipelineLibraries()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_PERF_LIBRARIES");
                 return value == nullptr || std::strcmp(value, "0") != 0;
             }();
             return on;
@@ -124,8 +137,10 @@ namespace gpu
         specializeFetch_ = SpecializeFetch() && ShaderFormat(context.Device()) == plume::RenderShaderFormat::SPIRV;
         specializeClip_ = SpecializeClip() && ShaderFormat(context.Device()) == plume::RenderShaderFormat::SPIRV;
         dynamicState_ = DynamicState() && HasDynamicDrawState(context.Device());
-        Log("gpu: draw state %s", dynamicState_ ? "dynamic" : "in the pipelines");
-        pipelines_ = std::make_unique<Pipelines>(context, *layout_, scale.Slope(), pipelineList, pipelineCache, dynamicState_);
+        const bool libraries = dynamicState_ && PipelineLibraries() && HasPipelineLibraries(context.Device());
+        Log("gpu: draw state %s, pipeline libraries %s", dynamicState_ ? "dynamic" : "in the pipelines", libraries ? "on" : "off");
+        pipelines_ = std::make_unique<Pipelines>(context, *layout_, scale.Slope(), pipelineList, pipelineCache, dynamicState_,
+            libraries);
     }
 
     Draws::~Draws() = default;
