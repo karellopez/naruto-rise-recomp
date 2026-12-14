@@ -1,0 +1,19 @@
+diff --git a/XenosRecomp/shader_common.h b/XenosRecomp/shader_common.h
+index 198cea2..bd6353b 100644
+--- a/XenosRecomp/shader_common.h
++++ b/XenosRecomp/shader_common.h
+@@ -57,7 +57,13 @@ struct PushConstants
+ [[vk::constant_id(16)]] const uint g_VertexFetchSpec15 = VERTEX_FETCH_SPEC_UNSET;
+ #define g_VertexFetchDescriptor(INDEX) (g_VertexFetchSpec##INDEX != VERTEX_FETCH_SPEC_UNSET ? g_VertexFetchSpec##INDEX : \
+     vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + 544 + (INDEX) * 4))
+-#define g_ClipPlane(INDEX)         vk::RawBufferLoad<float4>(g_PushConstants.SharedConstants + 608 + (INDEX) * 16)
++// Whether the draw has user clip planes is also a specialization constant (id 17), which a pipeline made for
++// draws without any sets to 0: their planes are zero, so are the clip distances, and the shader computes and
++// exports none. Unset (0xFFFFFFFF) or 1, the planes are read from the shared constants.
++#define CLIP_PLANES_UNSET 0xFFFFFFFFu
++[[vk::constant_id(17)]] const uint g_ClipPlanesSpec = CLIP_PLANES_UNSET;
++#define g_ClipPlane(INDEX)         (g_ClipPlanesSpec == 0 ? float4(0.0, 0.0, 0.0, 0.0) : \
++    vk::RawBufferLoad<float4>(g_PushConstants.SharedConstants + 608 + (INDEX) * 16))
+ 
+ #else
+ 

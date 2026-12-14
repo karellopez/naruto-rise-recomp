@@ -427,6 +427,15 @@ the shader then keeps only its elements' formats (2.8 KB, 536 instructions, 14 b
 (`0xFFFFFFFF`, which no descriptor is: bits 29-31 are always clear) the descriptor is read per draw as before.
 DXIL does not change. Every vertex shader changes, so the scripts rebuild the shader cache.
 
+### 0010: clip plane specialization
+
+Every vertex shader computes six clip distances from the user clip planes (0006) and exports them, though
+only the planar reflection pass sets a plane: for every other draw they are zero and clip nothing. On Vulkan
+whether the draw has planes is now also a specialization constant (id 17), which the host sets per pipeline
+(`ROAN_PERF_CLIP`, `Draws::Draw`, `Pipelines::Create`): 0 for draws whose six planes are all zero, and the
+shader then writes constant zero distances, without the planes' loads and dot products. 1 or unset, the planes are read per draw
+as before. DXIL does not change.
+
 ## ffmpeg
 
 FFmpeg n7.1.5, shallow. The runtime builds only libavutil and libavcodec with the `xma1` decoder, from the

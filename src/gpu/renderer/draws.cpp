@@ -72,6 +72,19 @@ namespace gpu
             return on;
         }
 
+        // The vertex shaders of the draws specialized for whether the draws have user clip planes (Vulkan):
+        // every translated vertex shader computes six clip distances from the planes read per draw and
+        // exports them, though nearly every draw has none (all zero, which clips nothing). ROAN_PERF_CLIP=0:
+        // the planes read per draw, as before.
+        bool SpecializeClip()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_PERF_CLIP");
+                return value == nullptr || std::strcmp(value, "0") != 0;
+            }();
+            return on;
+        }
+
         bool Same(const VertexStreams& a, const VertexStreams& b)
         {
             if (a.count != b.count)
@@ -97,6 +110,7 @@ namespace gpu
     {
         layout_ = CreateDrawLayout(context.Device(), descriptors.SetLayouts(), Descriptors::kSetCount);
         specializeFetch_ = SpecializeFetch() && ShaderFormat(context.Device()) == plume::RenderShaderFormat::SPIRV;
+        specializeClip_ = SpecializeClip() && ShaderFormat(context.Device()) == plume::RenderShaderFormat::SPIRV;
         pipelines_ = std::make_unique<Pipelines>(context, *layout_, scale.Slope(), pipelineList, pipelineCache);
     }
 
@@ -149,6 +163,13 @@ namespace gpu
         if (specializeFetch_)
             for (size_t i = 0; i < op.input->elements.size() && i < DrawShared::kVertexElements; i++)
                 key.vertexFetch[i] = op.shared.vertexFetch[i];
+        if (specializeClip_)
+        {
+            // The planes' bytes: a plane with any bit set (-0 too) counts.
+            static const float kNoPlanes[DrawShared::kClipPlaneCount][4] = {};
+            const bool planes = memcmp(op.shared.clipPlanes, kNoPlanes, sizeof(kNoPlanes)) != 0;
+            key.clipPlanes = PipelineKey::kSpecialized | (planes ? 1 : 0);
+        }
         // Without a depth-stencil target the depth and stencil state does not reach the pipeline.
         if (op.depth.key == 0)
         {

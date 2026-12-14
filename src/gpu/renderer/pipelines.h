@@ -40,6 +40,12 @@ namespace gpu
         // is specialized for (shader_common.h, ids 1 to 16; Vulkan only), zero for an element it reads from
         // the shared constants. ROAN_PERF_VFETCH=0: all zero, every descriptor read per draw.
         uint32_t vertexFetch[DrawShared::kVertexElements] = {};
+        // Whether the draws have user clip planes, which the vertex shader is specialized for
+        // (shader_common.h, id 17; Vulkan only), with kSpecialized; 0: the planes read per draw.
+        // ROAN_PERF_CLIP=0: always 0.
+        uint32_t clipPlanes = 0;
+        uint32_t reserved = 0;
+        static constexpr uint32_t kSpecialized = 0x80000000;
 
         bool operator==(const PipelineKey&) const = default;
     };

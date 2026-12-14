@@ -28,8 +28,8 @@ namespace gpu
         // The list file: a header, then one record per pipeline (the key's bytes, the element count,
         // the elements, the stride count, the strides).
         constexpr uint32_t kListMagic = 0x4C505852; // "RXPL"
-        constexpr uint32_t kListVersion = 3;
-        static_assert(sizeof(PipelineKey) == 3 * 8 + 8 * 4 + 2 * 4 + DrawShared::kVertexElements * 4,
+        constexpr uint32_t kListVersion = 4;
+        static_assert(sizeof(PipelineKey) == 3 * 8 + 8 * 4 + 2 * 4 + DrawShared::kVertexElements * 4 + 2 * 4,
             "PipelineKey changed: bump kListVersion");
         static_assert(sizeof(VertexElement) == 8);
         constexpr uint32_t kMaxListed = 64; // elements or strides of one record
@@ -485,11 +485,15 @@ namespace gpu
         desc.dynamicStencilReferenceEnabled = true;
         // The vertex shader specialized for the fetch descriptors of the key: each vfetch compiles to its
         // element's format alone, instead of a branch over every format that the shader runs per vertex.
-        plume::RenderSpecConstant specConstants[DrawShared::kVertexElements];
+        plume::RenderSpecConstant specConstants[DrawShared::kVertexElements + 1];
         uint32_t specConstantCount = 0;
         for (uint32_t i = 0; i < DrawShared::kVertexElements && i < input.elements.size(); i++)
             if (key.vertexFetch[i] != 0)
                 specConstants[specConstantCount++] = plume::RenderSpecConstant(1 + i, key.vertexFetch[i]);
+        // The vertex shader specialized for draws without user clip planes: it computes and exports no clip
+        // distance (each was zero, which clips nothing).
+        if ((key.clipPlanes & PipelineKey::kSpecialized) != 0)
+            specConstants[specConstantCount++] = plume::RenderSpecConstant(17, key.clipPlanes & ~PipelineKey::kSpecialized);
         desc.specConstants = specConstants;
         desc.specConstantsCount = specConstantCount;
         if ((key.targets & 1) != 0)
