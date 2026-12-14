@@ -10,6 +10,7 @@
 #include "host/timing.h"
 
 #include <algorithm>
+#include <atomic>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
@@ -36,6 +37,30 @@ namespace kernel
     static std::mutex g_handleMutex;
     static std::unordered_map<uint32_t, ObjectPtr> g_handles;
     static uint32_t g_nextHandle = 0xF8000004;
+
+    // The handles each thread looked up lately (FindHandle). A handle is never given out twice, and an object
+    // with a guest dispatcher object stays in g_guestObjects for good, so an entry for such an object stays
+    // right until a handle is closed: each close moves g_handleCloses (under g_handleMutex), and an entry
+    // made before it is looked up again under the lock. The title takes and gives back a mutant around each
+    // step of some long loops (a tick at the entrance of Konoha's main street): each of those calls locked
+    // the handle table and copied the object's pointer. ROAN_PERF_HANDLES=0: every lookup under the lock.
+    static bool CachedHandles()
+    {
+        static const bool on = [] {
+            const char* value = std::getenv("ROAN_PERF_HANDLES");
+            return value == nullptr || std::strcmp(value, "0") != 0;
+        }();
+        return on;
+    }
+    static std::atomic<uint64_t> g_handleCloses{ 0 };
+    struct CachedHandle
+    {
+        uint32_t handle = 0;
+        uint64_t closes = UINT64_MAX; // none yet
+        ObjectPtr object;
+    };
+    static constexpr uint32_t kCachedHandles = 8;
+    static thread_local CachedHandle t_cachedHandles[kCachedHandles];
 
     static std::mutex g_guestMutex;
     static std::unordered_map<uint32_t, ObjectPtr> g_guestObjects;
@@ -89,10 +114,40 @@ namespace kernel
         return it != g_handles.end() ? it->second : nullptr;
     }
 
+    const ObjectPtr& FindHandle(uint32_t handle, ObjectPtr& holder)
+    {
+        if (handle == 0xFFFFFFFE || !CachedHandles())
+        {
+            holder = ObjectFromHandle(handle);
+            return holder;
+        }
+        CachedHandle& entry = t_cachedHandles[(handle >> 2) % kCachedHandles];
+        if (entry.handle == handle && entry.closes == g_handleCloses.load(std::memory_order_acquire))
+            return entry.object;
+        std::lock_guard lock(g_handleMutex);
+        auto it = g_handles.find(handle);
+        if (it == g_handles.end())
+        {
+            holder = nullptr;
+            return holder;
+        }
+        if (it->second->guestObject == 0)
+        {
+            holder = it->second;
+            return holder;
+        }
+        entry.handle = handle;
+        entry.closes = g_handleCloses.load(std::memory_order_relaxed);
+        entry.object = it->second;
+        return entry.object;
+    }
+
     bool CloseHandle(uint32_t handle)
     {
         std::lock_guard lock(g_handleMutex);
-        return g_handles.erase(handle) != 0;
+        bool closed = g_handles.erase(handle) != 0;
+        g_handleCloses.fetch_add(1, std::memory_order_release);
+        return closed;
     }
 
     uint32_t HandleForObject(const ObjectPtr& object)

@@ -71,7 +71,8 @@ GUEST_FUNC(NtCreateEvent)
 // NtSetEvent(handle, previousState*)
 GUEST_FUNC(NtSetEvent)
 {
-    auto object = ObjectFromHandle(ctx.r3.u32);
+    ObjectPtr holder;
+    const ObjectPtr& object = FindHandle(ctx.r3.u32, holder);
     if (object == nullptr)
     {
         ctx.r3.u64 = X_STATUS_INVALID_HANDLE;
@@ -85,7 +86,8 @@ GUEST_FUNC(NtSetEvent)
 
 GUEST_FUNC(NtClearEvent)
 {
-    auto object = ObjectFromHandle(ctx.r3.u32);
+    ObjectPtr holder;
+    const ObjectPtr& object = FindHandle(ctx.r3.u32, holder);
     if (object == nullptr)
     {
         ctx.r3.u64 = X_STATUS_INVALID_HANDLE;
@@ -128,7 +130,8 @@ GUEST_FUNC(NtCreateSemaphore)
 // NtReleaseSemaphore(handle, releaseCount, previousCount*)
 GUEST_FUNC(NtReleaseSemaphore)
 {
-    auto object = ObjectFromHandle(ctx.r3.u32);
+    ObjectPtr holder;
+    const ObjectPtr& object = FindHandle(ctx.r3.u32, holder);
     if (object == nullptr)
     {
         ctx.r3.u64 = X_STATUS_INVALID_HANDLE;
@@ -195,7 +198,8 @@ GUEST_FUNC(NtCreateMutant)
 // NtReleaseMutant(handle, previousCount*)
 GUEST_FUNC(NtReleaseMutant)
 {
-    auto object = ObjectFromHandle(ctx.r3.u32);
+    ObjectPtr holder;
+    const ObjectPtr& object = FindHandle(ctx.r3.u32, holder);
     if (object == nullptr)
     {
         ctx.r3.u64 = X_STATUS_INVALID_HANDLE;
@@ -291,7 +295,8 @@ GUEST_FUNC(NtCancelTimer)
 // NtWaitForSingleObjectEx(handle, waitMode, alertable, timeout*)
 GUEST_FUNC(NtWaitForSingleObjectEx)
 {
-    auto object = ObjectFromHandle(ctx.r3.u32);
+    ObjectPtr holder;
+    const ObjectPtr& object = FindHandle(ctx.r3.u32, holder);
     if (object == nullptr)
     {
         ctx.r3.u64 = X_STATUS_INVALID_HANDLE;

@@ -139,6 +139,11 @@ namespace kernel
     // Handles.
     uint32_t CreateHandle(ObjectPtr object);
     ObjectPtr ObjectFromHandle(uint32_t handle);
+    // ObjectFromHandle for the calls that use the object only until they return: a reference to the object
+    // (null when the handle is not open), which stays valid until the calling thread's next FindHandle. A
+    // handle the thread looked up lately is answered without the handle table's lock and without a copy of
+    // the pointer; holder is filled when it is not.
+    const ObjectPtr& FindHandle(uint32_t handle, ObjectPtr& holder);
     bool CloseHandle(uint32_t handle);
     uint32_t HandleForObject(const ObjectPtr& object);
 

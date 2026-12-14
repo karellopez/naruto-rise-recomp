@@ -202,6 +202,8 @@ as before (for comparisons).
 each pipeline's vertex shader is specialized for the descriptors of its draws (Vulkan; for comparisons).
 `ROAN_PERF_CLIP=0` computes the six user clip distances of every draw from its planes, as before; by default each
 pipeline's vertex shader is specialized for whether its draws have clip planes (Vulkan; for comparisons).
+`ROAN_PERF_HANDLES=0` looks up every handle of a wait, a release or a signal in the handle table under its lock,
+as before; by default a thread answers the handles it used lately from its own list (for comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 
