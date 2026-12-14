@@ -23,6 +23,7 @@ DECLARE_ORIGINAL(JADE_HUD_MAP);
 DECLARE_ORIGINAL(JADE_WORLD_CHANGE);
 DECLARE_ORIGINAL(JADE_MAIN_STEP);
 DECLARE_ORIGINAL(JADE_VIEW_SETUP);
+DECLARE_ORIGINAL(JADE_VIEW_PREPARE);
 DECLARE_ORIGINAL(JADE_DISPLAY);
 DECLARE_ORIGINAL(JADE_DISPLAY_CAMERA);
 DECLARE_ORIGINAL(JADE_DELIVER);
@@ -132,6 +133,15 @@ PPC_FUNC(JADE_VIEW_SETUP)
     if (t_inMainStep && interpolation::watch::Enabled())
         interpolation::watch::ViewBlockStart();
     ORIGINAL(JADE_VIEW_SETUP)(ctx, base);
+}
+
+// GDI_BeforeDisplay (8259E908), the view block's second call: it builds the projection's factors from
+// the view's field of view. Hooked so that between ticks they are the frame's (transforms.h).
+PPC_FUNC(JADE_VIEW_PREPARE)
+{
+    if (t_inMainStep && interpolation::clock::Enabled())
+        interpolation::transforms::ViewPrepare(ctx.r3.u32);
+    ORIGINAL(JADE_VIEW_PREPARE)(ctx, base);
 }
 
 // The display (8265A058, r3 world, r4 view). Hooked to mark it for the transforms' camera and objects,

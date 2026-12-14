@@ -227,6 +227,11 @@ picture then holds for a refresh and jumps a refresh a few frames later (a step 
 when the camera moves fast); by default the picture's time catches up over a few frames and follows a frame rate
 the game keeps below the setting, and takes the real time only past a frame and a half (a hitch, a load) (for
 comparisons).
+`ROAN_PROJECTION_FOV=0` builds the projection of a frame shown above the game's own rate from the field of view the
+game left in the view, as before: the tick's in the first frame after a tick and the frame before's in the others,
+so that in a zoom (a sprint's start and stop in the village, a fight's camera) the picture steps ahead and back once
+per tick; by default it is built from the field of view the frame's camera is drawn with, as at the game's own
+rate (for comparisons).
 `ROAN_KEEP_SHAPES=0` stretches some of the interface over a wider or taller picture, as before: the effects over
 a fighter or the screen (the hand seals, the chakra charge, the damage, the speed lines, a flash, the wipes), the
 start of a fight and its pause and the fighters' HUDs in a wide picture, and the bitmaps of the menus' bands and

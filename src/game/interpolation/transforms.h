@@ -30,6 +30,14 @@
 // viewport is a cut, and so is a step past the camera cut detector's thresholds (10 units, 30 degrees
 // in a tick) that is also a jump against the step before (transforms.cpp).
 //
+// Projection. The view prepare (8259E908), before the display, builds the projection's factors
+// (CAM_AssignCameraToDevice) from the view's field of view (view +300), which the display's camera
+// call then overwrites with the entry's. At the game's own rate that is the tick's field of view, the
+// one the frame is drawn with. Between ticks it would be the tick's in the first view block after a
+// tick (a tick ahead of the blend) and the last view block's blend in the others: in a zoom the
+// projection would jump ahead and back once per tick. ViewPrepare stores there the field of view the
+// display's camera will have in this view block (ROAN_PROJECTION_FOV=0: left as it is).
+//
 // Cuts of objects: another matrix, a row turning more than 60 degrees in a tick, or a position step that
 // is a jump against the object's own recent motion (transforms.cpp).
 //
@@ -62,6 +70,10 @@ namespace game::interpolation::transforms
 
     // The display's camera from a view entry (JADE_DISPLAY_CAMERA, r3), inside the main step's display.
     void Camera(uint32_t entry);
+
+    // The main step's view prepare (JADE_VIEW_PREPARE, r3 the view), before the original: the view's
+    // field of view becomes the one its display's camera will be drawn with in this view block.
+    void ViewPrepare(uint32_t view);
 
     // The display renders an object (JADE_RENDER_OBJECT, r6), inside the main step's display.
     void NoteRendered(uint32_t object);

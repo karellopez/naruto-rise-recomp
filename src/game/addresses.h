@@ -352,6 +352,8 @@ namespace game::jade
     {
         constexpr uint32_t kMatrix = 0;         // st_ViewPoint: 16 floats and a type word
         constexpr uint32_t kFather = 136;       // pst_Father, the object the view follows (native 12500)
+        constexpr uint32_t kFlags = 140;        // byte; bit 0: the display shows the entry
+        constexpr uint32_t kView = 144;         // the view object that shows it
         constexpr uint32_t kFieldOfView = 148;  // float (native 12505)
         constexpr uint32_t kViewport = 152;     // 4 floats: left, top, width, height
     }
@@ -359,6 +361,7 @@ namespace game::jade
     // World: [+48] is its display data, whose +144 the main step points at the view.
     namespace world
     {
+        constexpr uint32_t kViewCount = 4; // the view entries at [+48]
         constexpr uint32_t kDisplay = 48;
         constexpr uint32_t kDisplayView = 144;
     }

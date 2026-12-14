@@ -117,8 +117,20 @@ namespace game::interpolation::transforms
             uint32_t Address(uint32_t i) const { return i < kFloats ? address + 4 * i : extra; }
         };
 
+        // The decision of a camera's tick (Camera, at the entry's first call after a tick) from the
+        // tick before (camera.current) to live. Pure: the track is not changed.
+        struct CameraDecision
+        {
+            bool continuing = false; // the track holds the tick before
+            uint32_t cut = 0;        // CameraCut bits
+            bool fastKept = false;   // past the detector's thresholds, interpolated
+            // The step and the largest row turn (radians) for the next tick's test; -1 unknown.
+            float distance = -1.0f, angle = -1.0f;
+        };
+
         // Main thread state.
         int g_enabled = -1;     // ROAN_TRANSFORMS, read once
+        int g_projection = -1;  // ROAN_PROJECTION_FOV, read once
         Suspended g_suspended = Suspended::kNone;
         bool g_active = false;  // the current view block is under the gate
         bool g_tick = false;    // ... and the logic ran since the last one
@@ -577,15 +589,141 @@ namespace game::interpolation::transforms
         g_replayed.clear();
     }
 
+    namespace
+    {
+        CameraDecision Decide(const CameraTrack& camera, const CameraBits& live, const std::array<uint32_t, 4>& viewport,
+            uint32_t father)
+        {
+            CameraDecision decision;
+            decision.continuing = camera.known && camera.tick + 1 == g_ticks;
+            if (!decision.continuing)
+                return decision;
+            const CameraBits& previous = camera.current;
+            uint32_t cut = 0;
+            if (father != camera.father)
+                cut |= kCameraCutFather;
+            if (viewport != camera.viewport)
+                cut |= kCameraCutViewport;
+            if (!Finite(previous.data(), kCameraFloats) || !Finite(live.data(), kCameraFloats)
+                || !(Float(previous[kFloats]) > 0.0f) || !(Float(live[kFloats]) > 0.0f))
+                cut |= kCameraCutInvalid;
+            float distance = Distance(Row(previous.data(), 3), Row(live.data(), 3));
+            float cosine = SmallestCosine(previous.data(), live.data());
+            float angle = std::acos(std::clamp(cosine, -1.0f, 1.0f));
+            bool moves = distance >= kCameraDistance
+                && (camera.lastDistance < 0 || distance > kJumpRatio * camera.lastDistance);
+            bool turns = cosine < kCameraCosine && (camera.lastAngle < 0 || angle > kJumpRatio * camera.lastAngle);
+            if (moves || turns)
+                cut |= kCameraCutMove;
+            else if (distance >= kCameraDistance || cosine < kCameraCosine)
+                decision.fastKept = true;
+            // Kept after a cut too (as for objects), unless the cut is not a motion.
+            bool known = (cut & ~kCameraCutMove) == 0 && std::isfinite(distance) && std::isfinite(angle);
+            decision.distance = known ? distance : -1.0f;
+            decision.angle = known ? angle : -1.0f;
+            decision.cut = cut;
+            return decision;
+        }
+
+        // The tick's capture into the track (the father and viewport are the caller's).
+        void Capture(CameraTrack& camera, const CameraBits& live, const CameraDecision& decision)
+        {
+            camera.previous = decision.continuing ? camera.current : live;
+            camera.current = live;
+            camera.lastDistance = decision.distance;
+            camera.lastAngle = decision.angle;
+            camera.known = true;
+            // An end not finite (or a field of view not above 0) cannot be shown: not written.
+            camera.continuing = decision.continuing && (decision.cut & kCameraCutInvalid) == 0;
+            camera.cut = decision.cut;
+            camera.tick = g_ticks;
+        }
+
+        // What Camera stores for this view block (the matrix and the field of view): false when it
+        // stores nothing (not continuing, not this tick's, a camera that did not move).
+        bool Target(const CameraTrack& camera, CameraBits& target)
+        {
+            if (!camera.continuing || camera.tick != g_ticks || camera.previous == camera.current)
+                return false;
+            if (camera.cut != 0)
+                target = camera.previous;
+            else
+            {
+                float alpha = float(g_alpha);
+                Blend(camera.previous.data(), camera.current.data(), alpha, target.data());
+                float from = Float(camera.previous[kFloats]);
+                target[kFloats] = Bits32(from + (Float(camera.current[kFloats]) - from) * alpha);
+            }
+            return true;
+        }
+
+        CameraBits LoadCamera(uint32_t entry)
+        {
+            CameraBits live;
+            for (uint32_t i = 0; i < kFloats; i++)
+                live[i] = mem::Load32(entry + jade::view_entry::kMatrix + 4 * i);
+            live[kFloats] = mem::Load32(entry + jade::view_entry::kFieldOfView);
+            return live;
+        }
+    }
+
+    void ViewPrepare(uint32_t view)
+    {
+        if (g_projection < 0)
+        {
+            g_projection = EnvironmentOff("ROAN_PROJECTION_FOV") ? 0 : 1;
+            if (g_projection == 0)
+                Log("transforms: the projection's field of view as the game leaves it (ROAN_PROJECTION_FOV=0)");
+        }
+        uint32_t world = mem::Load32(jade::kWorld);
+        if (!g_active || g_projection == 0 || view == 0 || world == 0)
+            return;
+        // The display's first camera: the first of the world's view entries it shows for this view
+        // (8265A058's walk).
+        uint32_t entry = 0;
+        uint32_t first = mem::Load32(world + jade::world::kDisplay);
+        uint32_t count = mem::Load32(world + jade::world::kViewCount);
+        for (uint32_t i = 0; i < count && first != 0; i++)
+        {
+            uint32_t candidate = first + kViewEntrySize * i;
+            if ((mem::Load8(candidate + jade::view_entry::kFlags) & 1) != 0
+                && mem::Load32(candidate + jade::view_entry::kView) == view)
+            {
+                entry = candidate;
+                break;
+            }
+        }
+        if (entry == 0)
+            return;
+        // Its track as Camera will have it in this view block: after a tick, a copy of what its
+        // capture will decide.
+        CameraBits live = LoadCamera(entry);
+        CameraTrack camera;
+        auto it = g_cameras.find(entry);
+        if (it != g_cameras.end())
+            camera = it->second;
+        if (g_tick && !(camera.known && camera.tick == g_ticks))
+        {
+            std::array<uint32_t, 4> viewport;
+            for (uint32_t i = 0; i < 4; i++)
+                viewport[i] = mem::Load32(entry + jade::view_entry::kViewport + 4 * i);
+            Capture(camera, live, Decide(camera, live, viewport, mem::Load32(entry + jade::view_entry::kFather)));
+        }
+        // The field of view the display's camera will copy: Camera's, where it stores one.
+        uint32_t fieldOfView = live[kFloats];
+        CameraBits target;
+        if (Target(camera, target) && live[kFloats] == camera.current[kFloats])
+            fieldOfView = target[kFloats];
+        if (mem::Load32(view + jade::view::kFieldOfView) != fieldOfView)
+            mem::Store32(view + jade::view::kFieldOfView, fieldOfView);
+    }
+
     void Camera(uint32_t entry)
     {
         if (!g_active || entry == 0 || !g_camerasDone.insert(entry).second)
             return;
         CameraTrack& camera = g_cameras[entry];
-        CameraBits live;
-        for (uint32_t i = 0; i < kFloats; i++)
-            live[i] = mem::Load32(entry + jade::view_entry::kMatrix + 4 * i);
-        live[kFloats] = mem::Load32(entry + jade::view_entry::kFieldOfView);
+        CameraBits live = LoadCamera(entry);
 
         if (g_tick)
         {
@@ -593,44 +731,11 @@ namespace game::interpolation::transforms
             for (uint32_t i = 0; i < 4; i++)
                 viewport[i] = mem::Load32(entry + jade::view_entry::kViewport + 4 * i);
             uint32_t father = mem::Load32(entry + jade::view_entry::kFather);
-            bool continuing = camera.known && camera.tick + 1 == g_ticks;
-            camera.previous = continuing ? camera.current : live;
-            camera.current = live;
-            uint32_t cut = 0;
-            if (continuing)
-            {
-                if (father != camera.father)
-                    cut |= kCameraCutFather;
-                if (viewport != camera.viewport)
-                    cut |= kCameraCutViewport;
-                if (!Finite(camera.previous.data(), kCameraFloats) || !Finite(live.data(), kCameraFloats)
-                    || !(Float(camera.previous[kFloats]) > 0.0f) || !(Float(live[kFloats]) > 0.0f))
-                    cut |= kCameraCutInvalid;
-                float distance = Distance(Row(camera.previous.data(), 3), Row(live.data(), 3));
-                float cosine = SmallestCosine(camera.previous.data(), live.data());
-                float angle = std::acos(std::clamp(cosine, -1.0f, 1.0f));
-                bool moves = distance >= kCameraDistance
-                    && (camera.lastDistance < 0 || distance > kJumpRatio * camera.lastDistance);
-                bool turns = cosine < kCameraCosine && (camera.lastAngle < 0 || angle > kJumpRatio * camera.lastAngle);
-                if (moves || turns)
-                    cut |= kCameraCutMove;
-                else if (distance >= kCameraDistance || cosine < kCameraCosine)
-                    g_totals.cameraFastKept++;
-                // Kept after a cut too (as for objects), unless the cut is not a motion.
-                bool known = (cut & ~kCameraCutMove) == 0 && std::isfinite(distance) && std::isfinite(angle);
-                camera.lastDistance = known ? distance : -1.0f;
-                camera.lastAngle = known ? angle : -1.0f;
-            }
-            else
-            {
-                camera.lastDistance = -1.0f;
-                camera.lastAngle = -1.0f;
-            }
-            camera.known = true;
-            // An end not finite (or a field of view not above 0) cannot be shown: not written.
-            camera.continuing = continuing && (cut & kCameraCutInvalid) == 0;
-            camera.cut = cut;
-            camera.tick = g_ticks;
+            CameraDecision decision = Decide(camera, live, viewport, father);
+            uint32_t cut = decision.cut;
+            if (decision.fastKept)
+                g_totals.cameraFastKept++;
+            Capture(camera, live, decision);
             camera.father = father;
             camera.viewport = viewport;
             g_block.cameraCut = cut;
@@ -640,19 +745,9 @@ namespace game::interpolation::transforms
             g_totals.cameraCutInvalid += (cut & kCameraCutInvalid) != 0;
             lifetime::Watch(entry, entry + kViewEntrySize);
         }
-        if (!camera.continuing || camera.tick != g_ticks || camera.previous == camera.current)
-            return;
-
         CameraBits target;
-        if (camera.cut != 0)
-            target = camera.previous;
-        else
-        {
-            float alpha = float(g_alpha);
-            Blend(camera.previous.data(), camera.current.data(), alpha, target.data());
-            float from = Float(camera.previous[kFloats]);
-            target[kFloats] = Bits32(from + (Float(camera.current[kFloats]) - from) * alpha);
-        }
+        if (!Target(camera, target))
+            return;
         Written written;
         written.address = entry + jade::view_entry::kMatrix;
         written.extra = entry + jade::view_entry::kFieldOfView;
