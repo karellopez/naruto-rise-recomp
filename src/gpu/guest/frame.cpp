@@ -142,6 +142,9 @@ namespace gpu
             return;
         }
         settings.recordFrames = guest::CompareRecordsFrames();
+        const Stretch stretch = PictureStretch();
+        settings.stretchX = stretch.x;
+        settings.stretchY = stretch.y;
         std::filesystem::path executable = host::ExecutableDirectory();
         if (!executable.empty())
             settings.SetCacheDirectory(executable / "cache");

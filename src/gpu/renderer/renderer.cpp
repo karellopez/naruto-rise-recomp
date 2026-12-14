@@ -61,6 +61,20 @@ namespace gpu
             return on;
         }
 
+        // The renderer starts in the stretch of the picture in the window (Settings::stretchX, stretchY),
+        // so that the pipelines listed for the background threads are made for the slope of the depth
+        // bias the draws use (Scale::Slope); it started at 16:9 and moved to the window's shape at the
+        // first presents, which made the listed depth-bias pipelines again at their first draw in a
+        // window of another shape. ROAN_PERF_SHAPE=0: from 16:9, as before.
+        bool StartInWindowShape()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_PERF_SHAPE");
+                return value == nullptr || std::strcmp(value, "0") != 0;
+            }();
+            return on;
+        }
+
         // The adapters' names, for Renderer::AdapterNames.
         std::mutex g_adapterMutex;
         std::vector<std::string> g_adapterNames;
@@ -444,7 +458,7 @@ namespace gpu
             return nullptr;
         impl->resolutionScale = settings.resolutionScale;
         impl->msaa = settings.msaa;
-        impl->mode = impl->WantedMode(Stretch{});
+        impl->mode = impl->WantedMode(StartInWindowShape() ? Stretch{ settings.stretchX, settings.stretchY } : Stretch{});
         const Scale scale = ChooseScale(impl->mode.factor, impl->mode.stretch, impl->context->Device());
         impl->unstretchedScale = std::min(scale.X(), scale.Y());
         const SampleCounts samples = ChooseSampleCounts(impl->mode.msaa, impl->context->Device());

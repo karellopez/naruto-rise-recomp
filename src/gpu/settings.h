@@ -77,6 +77,10 @@ namespace gpu
         std::filesystem::path pipelineList; // the pipeline list file (Pipelines); empty: none
         std::filesystem::path pipelineCache; // the driver's pipeline cache file, on Vulkan (Pipelines); empty: none
         bool recordFrames = false; // frames may be recorded (Renderer::RecordNextFrame); set by the caller, from gpu/guest/compare.h
+        // The picture's stretch in the window when the renderer is made (gpu::PictureStretch), set by the
+        // caller: the targets and the pipelines start in it.
+        float stretchX = 1.0f;
+        float stretchY = 1.0f;
 
         // The pipeline files in the folder the renderer keeps its caches in.
         void SetCacheDirectory(const std::filesystem::path& directory)

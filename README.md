@@ -193,6 +193,9 @@ target (for comparisons).
 GPU as soon as it has run dry, or is about to while the GPU thread has nothing left to record (for comparisons).
 `ROAN_PERF_PRESENT=0` presents a picture shown at its own size through the area filter, as before; by default
 each pixel takes the texel under it (for comparisons).
+`ROAN_PERF_SHAPE=0` starts the renderer at 16:9 and moves it to the window's shape after the first frames, as
+before; by default it starts in the window's shape, so that the listed depth-bias pipelines are made for it (for
+comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 
