@@ -105,6 +105,21 @@ namespace game::interpolation::clock
             return on;
         }
 
+        // Whether the frames with a measured dt (the title, the menus, the loading screens: no fixed step) are paced
+        // at the frame rate too (ROAN_MENU_FRAME_RATE, default on): every iteration is a tick there, and the game
+        // measures the dt of each, as it does at its own interval. Off: the title's presentation interval (30 FPS).
+        bool MenuFrameRate()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_MENU_FRAME_RATE");
+                bool enabled = value == nullptr || std::strcmp(value, "0") != 0;
+                if (!enabled)
+                    Log("clock: the frames with a measured dt keep the title's interval (ROAN_MENU_FRAME_RATE=0)");
+                return enabled;
+            }();
+            return on;
+        }
+
         double Seconds()
         {
             int64_t now = host::Counter();
@@ -232,8 +247,9 @@ namespace game::interpolation::clock
             bool gate = valid && double(period) >= kGateFrames * step - kEpsilon;
 
             // Without the gate under the fixed step every iteration is a tick at the title's step: pace
-            // at the tick rate, or a rate other than the tick's would change the game's speed.
-            uint32_t pace = gate ? g_rate : valid ? uint32_t(std::lround(1.0 / double(period))) : 0;
+            // at the tick rate, or a rate other than the tick's would change the game's speed. Without the fixed
+            // step (a measured dt: the menus) every iteration is a tick too, paced at the frame rate.
+            uint32_t pace = gate ? g_rate : valid ? uint32_t(std::lround(1.0 / double(period))) : MenuFrameRate() ? g_rate : 0;
             bool changed = gate != g_frame.gate || pace != g_pace || (gate && period != g_frame.period);
             if (changed)
             {

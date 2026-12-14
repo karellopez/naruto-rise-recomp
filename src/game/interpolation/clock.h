@@ -20,7 +20,8 @@
 //
 // The gate decides only under the fixed step, with a period of at least 1.25 frames. Otherwise every
 // iteration is a tick: under the fixed step the limiter then paces at the tick rate (1 / period), so
-// the game keeps its speed; with a measured dt (menus) it keeps the title's presentation interval.
+// the game keeps its speed; with a measured dt (the title, the menus) at the frame rate, the game measuring the
+// dt of each frame as it does at its own interval (ROAN_MENU_FRAME_RATE=0: the title's presentation interval).
 //
 // The setting video.frame_rate (settings/settings.h; ROAN_FRAME_RATE overrides it) at 31 to 240 turns
 // it on at that rate; at "game" it is off and the game runs at its own rate (the hooks test one flag).

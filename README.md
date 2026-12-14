@@ -73,7 +73,8 @@ releases stay available until this one has its own.
 - **Image fit** (in the settings file only): aspect, stretch, or integer scaling.
 - **Frame rate**: the game's own, the monitor's refresh rate, or any rate from 31 to 240 FPS. The game's logic
   keeps its original step (30 per second in the open world, 60 in fights); the frames in between are drawn by
-  interpolating objects, poses and the camera, so game speed and timing stay those of the console.
+  interpolating objects, poses and the camera, so game speed and timing stay those of the console. The title,
+  the menus and the loading screens run at that rate too, their animations at their own speed.
 - **Windowed or borderless**, switched with `Alt+Enter`; the window's size and place are kept.
 
 **Port menu**
@@ -223,6 +224,9 @@ picture then holds for a refresh and jumps a refresh a few frames later (a step 
 when the camera moves fast); by default the picture's time catches up over a few frames and follows a frame rate
 the game keeps below the setting, and takes the real time only past a frame and a half (a hitch, a load) (for
 comparisons).
+`ROAN_MENU_FRAME_RATE=0` shows the title, the menus and the loading screens (the frames without the game's fixed
+step) at the game's own 30 FPS, as before; by default they are paced at `video.frame_rate`, the game measuring the
+time of each frame as it does at its own rate (for comparisons).
 `ROAN_PERF_LIBRARIES=0` makes the whole pipeline of a draw that has none ready at the draw, as before (a hitch of
 10 to 40 ms each on a first visit); by default the vertex and pixel shaders of the shader cache are made into
 pipeline libraries in the background ahead of the draws (kept in the pipeline cache), and such a draw links its
