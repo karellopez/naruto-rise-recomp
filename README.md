@@ -191,6 +191,8 @@ their own targets, as before; by default they stay in the last draw's framebuffe
 target (for comparisons).
 `ROAN_PERF_FLUSH=0` submits the recorded draws only at the title's kicks, as before; by default they also go to the
 GPU as soon as it has run dry, or is about to while the GPU thread has nothing left to record (for comparisons).
+`ROAN_PERF_PRESENT=0` presents a picture shown at its own size through the area filter, as before; by default
+each pixel takes the texel under it (for comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 

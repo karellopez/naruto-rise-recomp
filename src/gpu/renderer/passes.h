@@ -43,8 +43,9 @@ namespace gpu
         // Draws the image through the ramp (kRampBytes in a buffer the list reads, readable by
         // reference: backend.h, ConstantReferences) over the bound framebuffer's viewport, each
         // pixel the average of the image's area under it (bilinear where the image is enlarged).
+        // direct: the viewport has the image's size, and each pixel takes the texel under it.
         void Present(plume::RenderCommandList& list, plume::RenderDescriptorSet& image,
-            plume::RenderBufferReference ramp) const;
+            plume::RenderBufferReference ramp, bool direct = false) const;
         // Draws over the bound framebuffer's viewport: each pixel reads the source at its position
         // plus the offset.
         void DrawResolve(plume::RenderCommandList& list, Resolve kind, plume::RenderDescriptorSet& source,
@@ -69,6 +70,7 @@ namespace gpu
         std::unique_ptr<plume::RenderPipelineLayout> resolveLayout_;
         std::unique_ptr<plume::RenderPipelineLayout> filterLayout_;
         std::unique_ptr<plume::RenderPipeline> present_;
+        std::unique_ptr<plume::RenderPipeline> presentDirect_;
         std::unique_ptr<plume::RenderPipeline> colorSample_;
         std::unique_ptr<plume::RenderPipeline> depth_;
         std::unique_ptr<plume::RenderPipeline> depthMultisample_;

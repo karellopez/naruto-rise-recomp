@@ -13,6 +13,7 @@
 #include "shaders/blur_ps_spirv.h"
 #include "shaders/copy_ps_spirv.h"
 #include "shaders/fullscreen_vs_spirv.h"
+#include "shaders/present_direct_ps_spirv.h"
 #include "shaders/present_ps_spirv.h"
 #include "shaders/resolve_color_ms_ps_spirv.h"
 #include "shaders/resolve_depth_ms_ps_spirv.h"
@@ -21,6 +22,7 @@
 #include "shaders/blur_ps.h"
 #include "shaders/copy_ps.h"
 #include "shaders/fullscreen_vs.h"
+#include "shaders/present_direct_ps.h"
 #include "shaders/present_ps.h"
 #include "shaders/resolve_color_ms_ps.h"
 #include "shaders/resolve_depth_ms_ps.h"
@@ -106,6 +108,8 @@ namespace gpu
         auto fullscreen = CreatePassShader(device, PASS_SHADER_CODE(kFullscreenVs));
         present_ = Pipeline(device, *presentLayout_, *fullscreen, *CreatePassShader(device, PASS_SHADER_CODE(kPresentPs)),
             presentFormat, "present");
+        presentDirect_ = Pipeline(device, *presentLayout_, *fullscreen,
+            *CreatePassShader(device, PASS_SHADER_CODE(kPresentDirectPs)), presentFormat, "direct present");
         colorSample_ = Pipeline(device, *resolveLayout_, *fullscreen,
             *CreatePassShader(device, PASS_SHADER_CODE(kResolveColorMsPs)), plume::RenderFormat::R8G8B8A8_UNORM,
             "color sample resolve");
@@ -134,11 +138,11 @@ namespace gpu
     }
 
     void Passes::Present(plume::RenderCommandList& list, plume::RenderDescriptorSet& image,
-        plume::RenderBufferReference ramp) const
+        plume::RenderBufferReference ramp, bool direct) const
     {
         context_.ClaimGraphicsState(this);
         list.setGraphicsPipelineLayout(presentLayout_.get());
-        list.setPipeline(present_.get());
+        list.setPipeline(direct ? presentDirect_.get() : present_.get());
         list.setGraphicsDescriptorSet(&image, 0);
         BindConstantReferences(list, &ramp, kRamp.count, nullptr);
         list.drawInstanced(3, 1, 0, 0);

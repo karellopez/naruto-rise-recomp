@@ -44,6 +44,18 @@ float3 Ramp(float3 color)
     return float3(RampEntry(index.r).x, RampEntry(index.g).y, RampEntry(index.b).z) / 1023.0;
 }
 
+#if DIRECT
+// The image shown at its own size (Presenter: each window pixel over one texel): the texel under the
+// pixel through the ramp, without the loop over the area below. uv * size is the pixel's center in
+// texels, half a texel from the edges, which the rounding of uv never moves across.
+float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
+{
+    uint width, height;
+    g_image.GetDimensions(width, height);
+    int2 texel = min(int2(uv * float2(width, height)), int2(width, height) - 1);
+    return float4(Ramp(g_image.Load(int3(texel, 0)).rgb), 1.0);
+}
+#else
 float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
 {
     uint width, height;
@@ -78,3 +90,4 @@ float4 main(float4 position : SV_Position, float2 uv : TEXCOORD0) : SV_Target
     }
     return float4(sum / total, 1.0);
 }
+#endif

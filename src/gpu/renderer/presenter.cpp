@@ -27,6 +27,17 @@ namespace gpu
         constexpr uint32_t kFrameLatency = 1;
         // Longest wait for the swap chain to accept another frame.
         constexpr uint32_t kLatencyWaitMs = 100;
+        // An image shown at its own size takes the direct present: the texel under each pixel, which is
+        // what the area filter gives there, without its loop (a third of the present's GPU time at
+        // 1280x800). ROAN_PERF_PRESENT=0: the area filter always, as before.
+        bool DirectPresent()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_PERF_PRESENT");
+                return value == nullptr || std::strcmp(value, "0") != 0;
+            }();
+            return on;
+        }
         // DXGI's largest sync interval.
         constexpr uint32_t kMaxSyncInterval = 4;
         // A refresh rate within 1 Hz of a multiple of 60 Hz counts as that multiple (59.94 Hz, 239.76 Hz).
@@ -237,7 +248,9 @@ namespace gpu
                 int32_t(shown.y + shown.height));
             list.setViewports(&viewport, 1);
             list.setScissors(&scissor, 1);
-            passes.Present(list, *image->sampling, UploadRamp().Reference());
+            const bool direct =
+                DirectPresent() && shown.width == image->hostWidth && shown.height == image->hostHeight;
+            passes.Present(list, *image->sampling, UploadRamp().Reference(), direct);
             if (blur > 0.0f)
                 backdrop_.Compose(list, passes, blur);
         }

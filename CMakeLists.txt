@@ -299,6 +299,7 @@ endfunction()
 # so does the passes' one: every viewport keeps a positive height on both APIs.
 add_gpu_shader(fullscreen_vs kFullscreenVs fullscreen_vs.hlsl vs_6_0 SPIRV_OPTIONS -fvk-invert-y)
 add_gpu_shader(present_ps kPresentPs present_ps.hlsl ps_6_0)
+add_gpu_shader(present_direct_ps kPresentDirectPs present_ps.hlsl ps_6_0 OPTIONS -DDIRECT=1)
 add_gpu_shader(resolve_color_ms_ps kResolveColorMsPs resolve_ps.hlsl ps_6_0 OPTIONS -DMULTISAMPLE=1)
 add_gpu_shader(resolve_depth_ps kResolveDepthPs resolve_ps.hlsl ps_6_0 OPTIONS -DDEPTH=1)
 add_gpu_shader(resolve_depth_ms_ps kResolveDepthMsPs resolve_ps.hlsl ps_6_0 OPTIONS -DDEPTH=1 -DMULTISAMPLE=1)
