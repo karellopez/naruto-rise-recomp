@@ -541,6 +541,37 @@ namespace gpu
         static_cast<plume::VulkanCommandList&>(list).setStencilReference(reference);
     }
 
+    bool HasDynamicDrawState(plume::RenderDevice& device)
+    {
+        auto* vulkan = dynamic_cast<plume::VulkanDevice*>(&device);
+        return vulkan != nullptr && vulkan->extendedDynamicStateSupported;
+    }
+
+    void SetDynamicDrawState(plume::RenderCommandList& list, const DynamicDrawState& state,
+        const std::optional<DynamicDrawState>& last)
+    {
+        auto& vulkan = static_cast<plume::VulkanCommandList&>(list);
+        auto sameStencilFace = [](const plume::RenderStencilFaceDesc& a, const plume::RenderStencilFaceDesc& b) {
+            return a.failOp == b.failOp && a.depthFailOp == b.depthFailOp && a.passOp == b.passOp &&
+                a.compareFunction == b.compareFunction;
+        };
+        if (!last || last->cullMode != state.cullMode || last->frontFace != state.frontFace)
+            vulkan.setCullMode(state.cullMode, state.frontFace);
+        if (!last || last->depthBiasEnabled != state.depthBiasEnabled)
+            vulkan.setDepthBiasEnable(state.depthBiasEnabled);
+        if (state.depthBiasEnabled && (!last || !last->depthBiasEnabled || last->depthBias != state.depthBias ||
+            last->slopeScaledDepthBias != state.slopeScaledDepthBias))
+            vulkan.setDepthBias(state.depthBias, 0.0f, state.slopeScaledDepthBias);
+        if (!last || last->depthEnabled != state.depthEnabled || last->depthWriteEnabled != state.depthWriteEnabled ||
+            last->depthFunction != state.depthFunction)
+            vulkan.setDepthState(state.depthEnabled, state.depthWriteEnabled, state.depthFunction);
+        if (!last || last->stencilEnabled != state.stencilEnabled || !sameStencilFace(last->stencilFrontFace, state.stencilFrontFace) ||
+            !sameStencilFace(last->stencilBackFace, state.stencilBackFace) || last->stencilReadMask != state.stencilReadMask ||
+            last->stencilWriteMask != state.stencilWriteMask)
+            vulkan.setStencilState(state.stencilEnabled, state.stencilFrontFace, state.stencilBackFace, state.stencilReadMask,
+                state.stencilWriteMask);
+    }
+
     std::unique_ptr<plume::RenderSwapChain> CreateSwapChain(plume::RenderCommandQueue& queue, plume::RenderWindow window,
         plume::RenderFormat format, uint32_t textureCount, uint32_t frameLatency)
     {

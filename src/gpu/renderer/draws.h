@@ -96,6 +96,7 @@ namespace gpu
             std::optional<Rect> scissor;
             std::optional<VertexStreams> streams;
             std::optional<plume::RenderIndexBufferView> indices;
+            std::optional<DynamicDrawState> drawState; // with dynamic state (Pipelines::DynamicState)
             // The fetch slots as the last draw bound them: good for a draw with the same texture in
             // the slot while Textures::Changes() stays at textureChanges.
             std::array<DrawTexture, SharedConstants::kFetchSlots> textures{};
@@ -115,6 +116,7 @@ namespace gpu
         bool transparencyAa_;
         bool specializeFetch_ = false; // ROAN_PERF_VFETCH, on Vulkan: the keys carry the fetch descriptors
         bool specializeClip_ = false;  // ROAN_PERF_CLIP, on Vulkan: the keys carry whether there are clip planes
+        bool dynamicState_ = false;    // ROAN_PERF_DYNAMIC, where the device has it: the draws set the draw state
         std::unique_ptr<plume::RenderPipelineLayout> layout_;
         std::unique_ptr<Pipelines> pipelines_; // after layout_, which it uses
         ConstantUpload vertexConstants_;

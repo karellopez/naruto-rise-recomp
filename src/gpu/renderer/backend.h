@@ -126,6 +126,34 @@ namespace gpu
     void SetBlendConstants(plume::RenderCommandList& list, const std::array<float, 4>& color);
     void SetStencilReference(plume::RenderCommandList& list, uint32_t reference);
 
+    // Whether the device takes the cull mode, the depth bias and the depth and stencil state of a draw from
+    // the command list (Vulkan: VK_EXT_extended_dynamic_state and VK_EXT_extended_dynamic_state2, Plume's
+    // dynamicRasterDepthStencilEnabled).
+    bool HasDynamicDrawState(plume::RenderDevice& device);
+
+    // The draw state of pipelines made with dynamicRasterDepthStencilEnabled, set on the command list; the
+    // values the same pipeline would otherwise hold.
+    struct DynamicDrawState
+    {
+        plume::RenderCullMode cullMode = plume::RenderCullMode::NONE;
+        plume::RenderFrontFace frontFace = plume::RenderFrontFace::COUNTER_CLOCKWISE;
+        bool depthBiasEnabled = false;
+        float depthBias = 0.0f;
+        float slopeScaledDepthBias = 0.0f;
+        bool depthEnabled = false;
+        bool depthWriteEnabled = false;
+        plume::RenderComparisonFunction depthFunction = plume::RenderComparisonFunction::NEVER;
+        bool stencilEnabled = false;
+        plume::RenderStencilFaceDesc stencilFrontFace;
+        plume::RenderStencilFaceDesc stencilBackFace;
+        uint32_t stencilReadMask = 0xFFFFFFFF;
+        uint32_t stencilWriteMask = 0xFFFFFFFF;
+    };
+
+    // Sets the draw state, only the parts that differ from last (all of it without last).
+    void SetDynamicDrawState(plume::RenderCommandList& list, const DynamicDrawState& state,
+        const std::optional<DynamicDrawState>& last);
+
     // The swap chain of a window, with the API's frame latency signal for WaitForFrameLatency: the
     // waitable object on D3D12, present wait on Vulkan when the device has it. Its images are there
     // once resize() succeeds (at once on D3D12).

@@ -319,6 +319,21 @@ when the driver refuses the data) and `getPipelineCacheData()` to read it back (
 threads grow it). Both are members of the Vulkan device only. The renderer keeps the data in a file of
 its own, behind a header it checks before handing the data to the driver (`gpu/renderer/backend.cpp`).
 
+### 0009: Vulkan extended dynamic state
+
+The renderer's draws differ in their cull mode, depth bias and depth and stencil state far more than in their
+shaders, and each combination was a pipeline of its own: compiled at its first draw. With
+`VK_EXT_extended_dynamic_state` and `VK_EXT_extended_dynamic_state2` (core in Vulkan 1.3) those can be set on
+the command list instead.
+
+- The device enables both extensions and their features when the driver has them:
+  `VulkanDevice::extendedDynamicStateSupported`.
+- `RenderGraphicsPipelineDesc::dynamicRasterDepthStencilEnabled` makes the cull mode, the front face, the depth
+  bias and whether it is on, the depth test, write and compare function, the stencil test, its operations and its
+  compare and write masks dynamic state of the pipeline (the desc's values of them are not used).
+- `VulkanCommandList::setCullMode`, `setDepthBiasEnable`, `setDepthState` and `setStencilState` set them (with
+  `setDepthBias` for the bias itself). Members of the Vulkan list only, as in 0005.
+
 ## XenosRecomp
 
 Findings from the shaders of Naruto: Rise of a Ninja (`game/xeshader.sdb`: 4,467 containers, 3,322 unique,

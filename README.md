@@ -206,6 +206,9 @@ pipeline's vertex shader is specialized for whether its draws have clip planes (
 as before; by default a thread answers the handles it used lately from its own list (for comparisons).
 `ROAN_PERF_MUTANT=0` takes and gives back every mutant under the dispatcher lock, as before; by default a wait for
 a free mutant or one the thread owns, and the owner's release, take no lock (for comparisons).
+`ROAN_PERF_DYNAMIC=0` bakes the cull mode, the depth bias and the depth and stencil state into the pipelines, as
+before; by default the draws set them on the command list, so that draws which differ only there share a pipeline
+(Vulkan with VK_EXT_extended_dynamic_state 1 and 2; for comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 

@@ -1,0 +1,147 @@
+diff --git a/plume_render_interface_types.h b/plume_render_interface_types.h
+index 83a4ee8..7c0063d 100644
+--- a/plume_render_interface_types.h
++++ b/plume_render_interface_types.h
+@@ -1316,6 +1316,12 @@ namespace plume {
+         uint32_t inputElementsCount = 0;
+         const RenderSpecConstant *specConstants = nullptr;
+         uint32_t specConstantsCount = 0;
++        // Vulkan with VK_EXT_extended_dynamic_state and VK_EXT_extended_dynamic_state2
++        // (VulkanDevice::extendedDynamicStateSupported): the cull mode, the front face, the depth bias (and
++        // whether it is on), the depth test, write and compare function, the stencil test, its operations and
++        // its compare and write masks are dynamic state, set on the command list (VulkanCommandList::setCullMode
++        // and the others) instead of baked into the pipeline. The desc's values of them are not used.
++        bool dynamicRasterDepthStencilEnabled = false;
+     };
+ 
+     struct RenderRaytracingPipelineLibrarySymbol {
+diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
+index 93732e6..92bc2f0 100644
+--- a/plume_vulkan.cpp
++++ b/plume_vulkan.cpp
+@@ -79,6 +79,8 @@ namespace plume {
+         VK_KHR_PRESENT_ID_EXTENSION_NAME,
+         VK_KHR_PRESENT_WAIT_EXTENSION_NAME,
+         VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME,
++        VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME,
++        VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME,
+         // Vulkan spec requires this to be enabled if supported by the driver.
+         VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME,
+     };
+@@ -1629,6 +1631,23 @@ namespace plume {
+             dynamicStates.emplace_back(VK_DYNAMIC_STATE_STENCIL_REFERENCE);
+         }
+ 
++        if (desc.dynamicRasterDepthStencilEnabled) {
++            if (!desc.dynamicDepthBiasEnabled) {
++                dynamicStates.emplace_back(VK_DYNAMIC_STATE_DEPTH_BIAS);
++            }
++
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE_EXT);
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_CULL_MODE_EXT);
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_FRONT_FACE_EXT);
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE_EXT);
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE_EXT);
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_DEPTH_COMPARE_OP_EXT);
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE_EXT);
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_STENCIL_OP_EXT);
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK);
++            dynamicStates.emplace_back(VK_DYNAMIC_STATE_STENCIL_WRITE_MASK);
++        }
++
+         VkPipelineDynamicStateCreateInfo dynamicState = {};
+         dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+         dynamicState.pDynamicStates = dynamicStates.data();
+@@ -3206,6 +3225,29 @@ namespace plume {
+         vkCmdSetStencilReference(vk, VK_STENCIL_FACE_FRONT_AND_BACK, reference);
+     }
+ 
++    void VulkanCommandList::setCullMode(RenderCullMode cullMode, RenderFrontFace frontFace) {
++        vkCmdSetCullModeEXT(vk, toVk(cullMode));
++        vkCmdSetFrontFaceEXT(vk, toVk(frontFace));
++    }
++
++    void VulkanCommandList::setDepthBiasEnable(bool enabled) {
++        vkCmdSetDepthBiasEnableEXT(vk, enabled);
++    }
++
++    void VulkanCommandList::setDepthState(bool testEnabled, bool writeEnabled, RenderComparisonFunction compareFunction) {
++        vkCmdSetDepthTestEnableEXT(vk, testEnabled);
++        vkCmdSetDepthWriteEnableEXT(vk, writeEnabled);
++        vkCmdSetDepthCompareOpEXT(vk, toVk(compareFunction));
++    }
++
++    void VulkanCommandList::setStencilState(bool testEnabled, const RenderStencilFaceDesc &front, const RenderStencilFaceDesc &back, uint32_t readMask, uint32_t writeMask) {
++        vkCmdSetStencilTestEnableEXT(vk, testEnabled);
++        vkCmdSetStencilOpEXT(vk, VK_STENCIL_FACE_FRONT_BIT, toVk(front.failOp), toVk(front.passOp), toVk(front.depthFailOp), toVk(front.compareFunction));
++        vkCmdSetStencilOpEXT(vk, VK_STENCIL_FACE_BACK_BIT, toVk(back.failOp), toVk(back.passOp), toVk(back.depthFailOp), toVk(back.compareFunction));
++        vkCmdSetStencilCompareMask(vk, VK_STENCIL_FACE_FRONT_AND_BACK, readMask);
++        vkCmdSetStencilWriteMask(vk, VK_STENCIL_FACE_FRONT_AND_BACK, writeMask);
++    }
++
+     static void clearCommonRectVector(uint32_t width, uint32_t height, const RenderRect *clearRects, uint32_t clearRectsCount, std::vector<VkClearRect> &rectVector) {
+         rectVector.clear();
+ 
+@@ -4042,6 +4084,19 @@ namespace plume {
+             featuresChain = &accelerationStructureFeatures;
+         }
+ 
++        VkPhysicalDeviceExtendedDynamicStateFeaturesEXT extendedDynamicStateFeatures = {};
++        VkPhysicalDeviceExtendedDynamicState2FeaturesEXT extendedDynamicState2Features = {};
++        const bool extendedDynamicStateFound = supportedOptionalExtensions.find(VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME) != supportedOptionalExtensions.end() && supportedOptionalExtensions.find(VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME) != supportedOptionalExtensions.end();
++        if (extendedDynamicStateFound) {
++            extendedDynamicStateFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT;
++            extendedDynamicStateFeatures.pNext = featuresChain;
++            featuresChain = &extendedDynamicStateFeatures;
++
++            extendedDynamicState2Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_2_FEATURES_EXT;
++            extendedDynamicState2Features.pNext = featuresChain;
++            featuresChain = &extendedDynamicState2Features;
++        }
++
+         VkPhysicalDeviceFeatures2 deviceFeatures = {};
+         deviceFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+         deviceFeatures.pNext = featuresChain;
+@@ -4116,6 +4171,15 @@ namespace plume {
+             createDeviceChain = &portabilityFeatures;
+         }
+ 
++        extendedDynamicStateSupported = extendedDynamicStateFeatures.extendedDynamicState && extendedDynamicState2Features.extendedDynamicState2;
++        if (extendedDynamicStateSupported) {
++            extendedDynamicStateFeatures.pNext = createDeviceChain;
++            createDeviceChain = &extendedDynamicStateFeatures;
++
++            extendedDynamicState2Features.pNext = createDeviceChain;
++            createDeviceChain = &extendedDynamicState2Features;
++        }
++
+         // Retrieve the information for the queue families.
+         uint32_t queueFamilyCount = 0;
+         vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &queueFamilyCount, nullptr);
+diff --git a/plume_vulkan.h b/plume_vulkan.h
+index 13be89d..38add61 100644
+--- a/plume_vulkan.h
++++ b/plume_vulkan.h
+@@ -357,6 +357,13 @@ namespace plume {
+         // Binding a pipeline without the dynamic state replaces the value, so it is set again after one.
+         void setBlendConstants(const float constants[4]);
+         void setStencilReference(uint32_t reference);
++        // For pipelines created with dynamicRasterDepthStencilEnabled (VK_EXT_extended_dynamic_state and
++        // VK_EXT_extended_dynamic_state2). As with the two above, a pipeline without the dynamic state replaces
++        // the values, so they are set again after one.
++        void setCullMode(RenderCullMode cullMode, RenderFrontFace frontFace);
++        void setDepthBiasEnable(bool enabled);
++        void setDepthState(bool testEnabled, bool writeEnabled, RenderComparisonFunction compareFunction);
++        void setStencilState(bool testEnabled, const RenderStencilFaceDesc &front, const RenderStencilFaceDesc &back, uint32_t readMask, uint32_t writeMask);
+         void clearColor(uint32_t attachmentIndex, RenderColor colorValue, const RenderRect *clearRects, uint32_t clearRectsCount) override;
+         void clearDepthStencil(bool clearDepth, bool clearStencil, float depthValue, uint32_t stencilValue, const RenderRect *clearRects, uint32_t clearRectsCount) override;
+         void copyBufferRegion(RenderBufferReference dstBuffer, RenderBufferReference srcBuffer, uint64_t size) override;
+@@ -446,6 +453,8 @@ namespace plume {
+         std::unique_ptr<RenderBuffer> nullBuffer;
+         bool loadStoreOpNoneSupported = false;
+         bool nullDescriptorSupported = false;
++        // VK_EXT_extended_dynamic_state and VK_EXT_extended_dynamic_state2 (dynamicRasterDepthStencilEnabled).
++        bool extendedDynamicStateSupported = false;
+         // The cache graphics and compute pipelines are created through; none until resetPipelineCache.
+         VkPipelineCache pipelineCache = VK_NULL_HANDLE;
+ 

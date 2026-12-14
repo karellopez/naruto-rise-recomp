@@ -28,7 +28,7 @@ namespace gpu
         // The list file: a header, then one record per pipeline (the key's bytes, the element count,
         // the elements, the stride count, the strides).
         constexpr uint32_t kListMagic = 0x4C505852; // "RXPL"
-        constexpr uint32_t kListVersion = 4;
+        constexpr uint32_t kListVersion = 5;
         static_assert(sizeof(PipelineKey) == 3 * 8 + 8 * 4 + 2 * 4 + DrawShared::kVertexElements * 4 + 2 * 4,
             "PipelineKey changed: bump kListVersion");
         static_assert(sizeof(VertexElement) == 8);
@@ -147,10 +147,43 @@ namespace gpu
         return size_t(hash ^ (hash >> 32));
     }
 
+    DynamicDrawState DrawStateOf(const RenderState& state, bool depthTarget, float slopeScale)
+    {
+        // The values Pipelines::Create gives Plume for the same state.
+        DynamicDrawState draw;
+        if ((state.cullControl & kCullFront) != 0)
+            draw.cullMode = plume::RenderCullMode::FRONT;
+        else if ((state.cullControl & kCullBack) != 0)
+            draw.cullMode = plume::RenderCullMode::BACK;
+        else
+            draw.cullMode = plume::RenderCullMode::NONE;
+        draw.frontFace = (state.cullControl & kFrontClockwise) != 0 ? plume::RenderFrontFace::CLOCKWISE
+                                                                     : plume::RenderFrontFace::COUNTER_CLOCKWISE;
+        draw.depthBias = float(state.depthBias);
+        draw.slopeScaledDepthBias = state.depthBiasSlope * slopeScale;
+        draw.depthBiasEnabled = state.depthBias != 0 || draw.slopeScaledDepthBias != 0.0f;
+        if (depthTarget)
+        {
+            draw.depthEnabled = (state.depthControl & kDepthEnable) != 0;
+            draw.depthWriteEnabled = (state.depthControl & kDepthWrite) != 0;
+            draw.depthFunction = Compare((state.depthControl >> 4) & 7);
+            draw.stencilEnabled = (state.depthControl & kStencilEnable) != 0;
+            if (draw.stencilEnabled)
+            {
+                draw.stencilReadMask = (state.stencilMasks >> 8) & 0xFF;
+                draw.stencilWriteMask = (state.stencilMasks >> 16) & 0xFF;
+                draw.stencilFrontFace = StencilFace(state.depthControl >> 8);
+                draw.stencilBackFace = (state.depthControl & kBackFaceStencil) != 0 ? StencilFace(state.depthControl >> 20)
+                                                                                     : draw.stencilFrontFace;
+            }
+        }
+        return draw;
+    }
+
     Pipelines::Pipelines(Context& context, const plume::RenderPipelineLayout& layout, float slopeScale,
-        std::filesystem::path listFile, std::filesystem::path cacheFile)
+        std::filesystem::path listFile, std::filesystem::path cacheFile, bool dynamicState)
         : context_(context), device_(context.Device()), layout_(layout), cache_(ShaderFormat(device_)),
-          slopeScale_(slopeScale)
+          slopeScale_(slopeScale), dynamic_(dynamicState)
     {
         if (!cacheFile.empty() && KeepsPipelineCache(device_))
         {
@@ -483,6 +516,9 @@ namespace gpu
         // pipeline alike, so that a value set on the list outlives a change of pipeline on Vulkan.
         desc.dynamicBlendConstantsEnabled = true;
         desc.dynamicStencilReferenceEnabled = true;
+        // With dynamic state the cull mode, the depth bias and the depth and stencil state below are not used:
+        // the draws set them (DrawStateOf).
+        desc.dynamicRasterDepthStencilEnabled = dynamic_;
         // The vertex shader specialized for the fetch descriptors of the key: each vfetch compiles to its
         // element's format alone, instead of a branch over every format that the shader runs per vertex.
         plume::RenderSpecConstant specConstants[DrawShared::kVertexElements + 1];

@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "gpu/renderer/backend.h"
 #include "gpu/renderer/renderer.h"
 #include "gpu/renderer/shader_cache.h"
 
@@ -50,6 +51,11 @@ namespace gpu
         bool operator==(const PipelineKey&) const = default;
     };
 
+    // The draw state that the pipelines take from the command list when they are made with dynamic state
+    // (Pipelines::DynamicState): what Create would bake into a pipeline of the key's state, for a draw with or
+    // without a depth-stencil target. slopeScale: as Pipelines'.
+    DynamicDrawState DrawStateOf(const RenderState& state, bool depthTarget, float slopeScale);
+
     // The pipelines of the guest draws, by key. The list file remembers every pipeline created, and
     // at the next start a few background threads create the listed ones again before the draws ask
     // for them, so the frame that first uses a pipeline seldom waits for the driver. Where the
@@ -57,6 +63,12 @@ namespace gpu
     // loaded before them and written once they are done, so that the next start finds the listed
     // pipelines compiled; a pipeline first created at a draw is listed, compiled by the next start's
     // threads and in the cache from then on.
+    //
+    //
+    // With dynamic state (ROAN_PERF_DYNAMIC, where the device has it) the cull mode, the depth bias and the
+    // depth and stencil state are not in the pipelines: the draws set them on the command list
+    // (DrawStateOf), and the keys leave them out (Draws), so the draws that differ only there share a
+    // pipeline.
     //
     // Get runs on the owner thread; the background threads only create pipelines. A pipeline lives
     // as long as this object, which joins its threads before the device goes.
@@ -67,9 +79,10 @@ namespace gpu
         // every pipeline is multiplied; the keys keep the title's slope, so that the list serves
         // every scale. listFile: the pipeline list, read now and appended to (empty: no list).
         // cacheFile: the pipeline cache file, read now and written when the listed pipelines are
-        // created (empty: none).
+        // created (empty: none). dynamicState: the draws' pipelines are made with dynamic state (the
+        // device must have it: HasDynamicDrawState).
         Pipelines(Context& context, const plume::RenderPipelineLayout& layout, float slopeScale,
-            std::filesystem::path listFile, std::filesystem::path cacheFile);
+            std::filesystem::path listFile, std::filesystem::path cacheFile, bool dynamicState);
         ~Pipelines();
 
         // The pipeline of a key: ready, waited for while a background thread creates it, or created
@@ -133,6 +146,7 @@ namespace gpu
         bool stopping_ = false;
         unsigned busy_ = 0;     // threads creating a listed pipeline
         bool reported_ = false; // the time the list took is logged
+        const bool dynamic_;    // the pipelines are made with dynamic state
         std::vector<std::thread> workers_;
 
         std::FILE* list_ = nullptr; // owner thread

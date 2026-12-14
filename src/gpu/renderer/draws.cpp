@@ -85,6 +85,18 @@ namespace gpu
             return on;
         }
 
+        // The cull mode, the depth bias and the depth and stencil state of the draws set on the command list
+        // (dynamic state) instead of held by their pipelines, so that draws which differ only there share a
+        // pipeline: fewer pipelines to make. The same values. ROAN_PERF_DYNAMIC=0: in the pipelines, as before.
+        bool DynamicState()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_PERF_DYNAMIC");
+                return value == nullptr || std::strcmp(value, "0") != 0;
+            }();
+            return on;
+        }
+
         bool Same(const VertexStreams& a, const VertexStreams& b)
         {
             if (a.count != b.count)
@@ -111,7 +123,9 @@ namespace gpu
         layout_ = CreateDrawLayout(context.Device(), descriptors.SetLayouts(), Descriptors::kSetCount);
         specializeFetch_ = SpecializeFetch() && ShaderFormat(context.Device()) == plume::RenderShaderFormat::SPIRV;
         specializeClip_ = SpecializeClip() && ShaderFormat(context.Device()) == plume::RenderShaderFormat::SPIRV;
-        pipelines_ = std::make_unique<Pipelines>(context, *layout_, scale.Slope(), pipelineList, pipelineCache);
+        dynamicState_ = DynamicState() && HasDynamicDrawState(context.Device());
+        Log("gpu: draw state %s", dynamicState_ ? "dynamic" : "in the pipelines");
+        pipelines_ = std::make_unique<Pipelines>(context, *layout_, scale.Slope(), pipelineList, pipelineCache, dynamicState_);
     }
 
     Draws::~Draws() = default;
@@ -217,6 +231,17 @@ namespace gpu
                 key.state.colorMask = 0;
                 key.state.blendControl = 0x00010001; // no blending: the mask writes nothing either way
             }
+        }
+        // With dynamic state the key leaves out what the draw sets on the command list.
+        DynamicDrawState drawState;
+        if (dynamicState_)
+        {
+            drawState = DrawStateOf(key.state, (key.targets & 2) != 0, scale_.Slope());
+            key.state.depthControl = 0;
+            key.state.stencilMasks = 0;
+            key.state.cullControl = 0;
+            key.state.depthBias = 0;
+            key.state.depthBiasSlope = 0;
         }
         const plume::RenderPipeline* pipeline = pipelines_->Get(key, *op.input);
         if (pipeline == nullptr)
@@ -339,6 +364,11 @@ namespace gpu
         {
             list.setPipeline(pipeline);
             state_.pipeline = pipeline;
+        }
+        if (dynamicState_)
+        {
+            SetDynamicDrawState(list, drawState, state_.drawState);
+            state_.drawState = drawState;
         }
         BindDrawConstants(list, constants, state_.constants);
         state_.constants = constants;
