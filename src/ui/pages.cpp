@@ -384,7 +384,10 @@ namespace ui::pages
                 },
                 ApplyFrameRate));
 
-            rows.push_back(GameBar("BRIGHTNESS", "The game's brightness.", game::options::kBrightness, 6, 2, 10));
+            rows.push_back(GameBar("BRIGHTNESS",
+                "The game's own brightness, as on its Options screen: higher is brighter. The original game's "
+                "default is 2 on this bar (the game's value 10, on its scale of 6 to 26).",
+                game::options::kBrightness, 6, 2, 10));
 
             rows.push_back(PortChoice("ASPECT RATIO",
                 "The shape of the picture. AUTO: the shape of the screen or window (from 4:3 to 32:9). A fixed shape "
