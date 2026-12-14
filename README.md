@@ -184,7 +184,8 @@ monitor) leaves the ramp as the game sets it, a lighter picture with paler darks
 For development, `ROAN_GPU_API` (`d3d12`, `vulkan`, `none`), `ROAN_GPU_DEBUG=1` (the D3D12 debug layer or the
 Vulkan validation layer) and `ROAN_TRACE=1` (kernel call tracing) are read from the environment only.
 `ROAN_PERF_UNTILE=0` reads the levels of the game's textures block by block, as before the faster reading in
-runs (for comparisons).
+runs (for comparisons). `ROAN_PERF_LISTS=0` keeps four command lists in place of eight, so the GPU thread
+waits for the GPU to finish a frame before it records the next, as before (for comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 

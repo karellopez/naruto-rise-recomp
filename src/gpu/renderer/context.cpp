@@ -10,14 +10,26 @@
 #include "log.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 
 namespace gpu
 {
     namespace
     {
-        // Command lists kept for recording. With one frame in flight a few are enough; when all
-        // are in use the owner waits for the oldest.
-        constexpr size_t kMaxLists = 4;
+        // Command lists kept for recording; when all are in use the owner waits for the oldest. A
+        // frame takes about four (the guest's kicks, the frame's work before the present, the present
+        // pass), so four made the owner wait for the GPU to finish the previous frame before it could
+        // record the next one; with eight it records a frame while the GPU draws the last. The guest
+        // still keeps at most one frame in flight (its own fence wait). ROAN_PERF_LISTS=0: four.
+        size_t MaxLists()
+        {
+            static const size_t lists = [] {
+                const char* value = std::getenv("ROAN_PERF_LISTS");
+                return value != nullptr && std::strcmp(value, "0") == 0 ? size_t(4) : size_t(8);
+            }();
+            return lists;
+        }
         // Upload buffers are made in chunks of this size, or of one allocation when larger.
         constexpr uint64_t kChunkSize = 8 << 20;
     }
@@ -74,7 +86,7 @@ namespace gpu
                 oldest = &list;
         if (oldest != nullptr && oldest->submission <= Completed())
             return *oldest;
-        if (lists_.size() < kMaxLists)
+        if (lists_.size() < MaxLists())
             return lists_.emplace_back(List{ queue_->createCommandList(), 0 });
         WaitSubmission(oldest->submission);
         return *oldest;
