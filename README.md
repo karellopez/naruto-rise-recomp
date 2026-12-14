@@ -198,6 +198,8 @@ before; by default it starts in the window's shape, so that the listed depth-bia
 comparisons).
 `ROAN_PERF_WAIT=0` makes every wait of the game's threads read the clock and every signal wake every blocked wait,
 as before (for comparisons).
+`ROAN_PERF_VFETCH=0` decodes the vertex elements by their fetch descriptors read per draw, as before; by default
+each pipeline's vertex shader is specialized for the descriptors of its draws (Vulkan; for comparisons).
 `scripts/compare-gpu.ps1` replays recorded frames on both APIs and compares the images, and
 `scripts/profile.ps1` samples the running game.
 

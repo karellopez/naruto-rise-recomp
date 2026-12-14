@@ -1,0 +1,35 @@
+diff --git a/XenosRecomp/shader_common.h b/XenosRecomp/shader_common.h
+index ff5a237..198cea2 100644
+--- a/XenosRecomp/shader_common.h
++++ b/XenosRecomp/shader_common.h
+@@ -34,7 +34,29 @@ struct PushConstants
+ #define g_SpecConstants()          vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + 516)
+ #define g_HalfPixelOffset          vk::RawBufferLoad<float2>(g_PushConstants.SharedConstants + 520)
+ #define g_AlphaThreshold           vk::RawBufferLoad<float>(g_PushConstants.SharedConstants + 528)
+-#define g_VertexFetchDescriptor(INDEX) vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + 544 + (INDEX) * 4)
++// The fetch descriptor of each vertex element is also a specialization constant (ids 1 to 16), which a
++// pipeline made for the descriptors of its draws sets: vfetch then compiles to the element's one format
++// instead of a branch over all of them. Unset (0xFFFFFFFF, which no descriptor is), the descriptor is read
++// from the shared constants as the host writes it per draw.
++#define VERTEX_FETCH_SPEC_UNSET 0xFFFFFFFFu
++[[vk::constant_id(1)]] const uint g_VertexFetchSpec0 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(2)]] const uint g_VertexFetchSpec1 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(3)]] const uint g_VertexFetchSpec2 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(4)]] const uint g_VertexFetchSpec3 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(5)]] const uint g_VertexFetchSpec4 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(6)]] const uint g_VertexFetchSpec5 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(7)]] const uint g_VertexFetchSpec6 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(8)]] const uint g_VertexFetchSpec7 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(9)]] const uint g_VertexFetchSpec8 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(10)]] const uint g_VertexFetchSpec9 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(11)]] const uint g_VertexFetchSpec10 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(12)]] const uint g_VertexFetchSpec11 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(13)]] const uint g_VertexFetchSpec12 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(14)]] const uint g_VertexFetchSpec13 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(15)]] const uint g_VertexFetchSpec14 = VERTEX_FETCH_SPEC_UNSET;
++[[vk::constant_id(16)]] const uint g_VertexFetchSpec15 = VERTEX_FETCH_SPEC_UNSET;
++#define g_VertexFetchDescriptor(INDEX) (g_VertexFetchSpec##INDEX != VERTEX_FETCH_SPEC_UNSET ? g_VertexFetchSpec##INDEX : \
++    vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + 544 + (INDEX) * 4))
+ #define g_ClipPlane(INDEX)         vk::RawBufferLoad<float4>(g_PushConstants.SharedConstants + 608 + (INDEX) * 16)
+ 
+ #else

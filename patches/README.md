@@ -415,6 +415,18 @@ Unleashed's boost of the alpha by the mip level stays behind the define (it read
 port's shaders do not have). The host sets the bit for transparency anti-aliasing (`ROAN_TRANSPARENCY_AA`,
 `Draws::Draw`). Every pixel shader with an alpha test changes, so `recompile.ps1` rebuilds the shader cache.
 
+### 0009: vertex fetch specialization
+
+Each translated vertex fetch decodes its element by a fetch descriptor read per draw from the shared
+constants: `vfetch` is a branch over every vertex format, inlined at each fetch, so a vertex shader of the game
+compiles to about 16 KB of GPU code (median of a Konoha street frame's 89 vertex shaders on RADV: 3,245
+instructions, 354 branches), which every change of shader fetches again and every vertex runs through. On
+Vulkan each descriptor is now also a specialization constant (ids 1 to 16, one per element), which the host
+sets per pipeline to the descriptors of its draws (`ROAN_PERF_VFETCH`, `Draws::Draw`, `Pipelines::Create`):
+the shader then keeps only its elements' formats (2.8 KB, 536 instructions, 14 branches). Unset
+(`0xFFFFFFFF`, which no descriptor is: bits 29-31 are always clear) the descriptor is read per draw as before.
+DXIL does not change. Every vertex shader changes, so the scripts rebuild the shader cache.
+
 ## ffmpeg
 
 FFmpeg n7.1.5, shallow. The runtime builds only libavutil and libavcodec with the `xma1` decoder, from the

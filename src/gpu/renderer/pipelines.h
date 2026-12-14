@@ -36,6 +36,10 @@ namespace gpu
         RenderState state;
         uint32_t samples = 0;
         uint32_t targets = 0; // bit 0: color, bit 1: depth-stencil
+        // The fetch descriptor of each vertex element (SharedConstants::vertexFetch) that the vertex shader
+        // is specialized for (shader_common.h, ids 1 to 16; Vulkan only), zero for an element it reads from
+        // the shared constants. ROAN_PERF_VFETCH=0: all zero, every descriptor read per draw.
+        uint32_t vertexFetch[DrawShared::kVertexElements] = {};
 
         bool operator==(const PipelineKey&) const = default;
     };

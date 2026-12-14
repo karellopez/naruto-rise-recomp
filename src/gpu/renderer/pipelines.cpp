@@ -28,8 +28,9 @@ namespace gpu
         // The list file: a header, then one record per pipeline (the key's bytes, the element count,
         // the elements, the stride count, the strides).
         constexpr uint32_t kListMagic = 0x4C505852; // "RXPL"
-        constexpr uint32_t kListVersion = 2;
-        static_assert(sizeof(PipelineKey) == 3 * 8 + 8 * 4 + 2 * 4, "PipelineKey changed: bump kListVersion");
+        constexpr uint32_t kListVersion = 3;
+        static_assert(sizeof(PipelineKey) == 3 * 8 + 8 * 4 + 2 * 4 + DrawShared::kVertexElements * 4,
+            "PipelineKey changed: bump kListVersion");
         static_assert(sizeof(VertexElement) == 8);
         constexpr uint32_t kMaxListed = 64; // elements or strides of one record
 
@@ -482,6 +483,15 @@ namespace gpu
         // pipeline alike, so that a value set on the list outlives a change of pipeline on Vulkan.
         desc.dynamicBlendConstantsEnabled = true;
         desc.dynamicStencilReferenceEnabled = true;
+        // The vertex shader specialized for the fetch descriptors of the key: each vfetch compiles to its
+        // element's format alone, instead of a branch over every format that the shader runs per vertex.
+        plume::RenderSpecConstant specConstants[DrawShared::kVertexElements];
+        uint32_t specConstantCount = 0;
+        for (uint32_t i = 0; i < DrawShared::kVertexElements && i < input.elements.size(); i++)
+            if (key.vertexFetch[i] != 0)
+                specConstants[specConstantCount++] = plume::RenderSpecConstant(1 + i, key.vertexFetch[i]);
+        desc.specConstants = specConstants;
+        desc.specConstantsCount = specConstantCount;
         if ((key.targets & 1) != 0)
         {
             desc.renderTargetFormat[0] = Targets::kColorFormat;

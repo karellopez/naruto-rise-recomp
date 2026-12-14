@@ -113,6 +113,7 @@ namespace gpu
         const ConstantRing& pixelRing_;
         Scale scale_;
         bool transparencyAa_;
+        bool specializeFetch_ = false; // ROAN_PERF_VFETCH, on Vulkan: the keys carry the fetch descriptors
         std::unique_ptr<plume::RenderPipelineLayout> layout_;
         std::unique_ptr<Pipelines> pipelines_; // after layout_, which it uses
         ConstantUpload vertexConstants_;

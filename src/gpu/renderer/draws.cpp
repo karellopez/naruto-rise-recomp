@@ -58,6 +58,20 @@ namespace gpu
             return on;
         }
 
+        // The vertex shaders of the draws specialized for their fetch descriptors (Vulkan): the translated
+        // vfetch decodes each element by its descriptor, a branch over every vertex format run per vertex
+        // (about 16 KB of code a vertex shader, which every change of shader fetches again). Each pipeline is
+        // made for the descriptors of its draws, so a shader takes only its elements' formats. The same
+        // decoding of the same descriptors. ROAN_PERF_VFETCH=0: the descriptors read per draw, as before.
+        bool SpecializeFetch()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_PERF_VFETCH");
+                return value == nullptr || std::strcmp(value, "0") != 0;
+            }();
+            return on;
+        }
+
         bool Same(const VertexStreams& a, const VertexStreams& b)
         {
             if (a.count != b.count)
@@ -82,6 +96,7 @@ namespace gpu
           vertexRing_(vertexRing), pixelRing_(pixelRing), scale_(scale), transparencyAa_(transparencyAa)
     {
         layout_ = CreateDrawLayout(context.Device(), descriptors.SetLayouts(), Descriptors::kSetCount);
+        specializeFetch_ = SpecializeFetch() && ShaderFormat(context.Device()) == plume::RenderShaderFormat::SPIRV;
         pipelines_ = std::make_unique<Pipelines>(context, *layout_, scale.Slope(), pipelineList, pipelineCache);
     }
 
@@ -131,6 +146,9 @@ namespace gpu
         key.state = op.state;
         key.samples = targets_.HostSamples(op.color.key != 0 ? op.color.samples : op.depth.samples);
         key.targets = (op.color.key != 0 ? 1 : 0) | (op.depth.key != 0 ? 2 : 0);
+        if (specializeFetch_)
+            for (size_t i = 0; i < op.input->elements.size() && i < DrawShared::kVertexElements; i++)
+                key.vertexFetch[i] = op.shared.vertexFetch[i];
         // Without a depth-stencil target the depth and stencil state does not reach the pipeline.
         if (op.depth.key == 0)
         {
