@@ -20,6 +20,11 @@ namespace game::widescreen
     void BeginShapes(std::string_view movie, const gpu::Stretch& stretch, bool pieces = false);
     void EndShapes();
 
+    // ROAN_KEEP_SHAPES (default on; =0: as before): nothing with art of its own is stretched on one axis: the
+    // shape rules move only plain fills and repeating bitmaps (widescreen.cpp has the movies' side of it). Any
+    // thread.
+    bool KeepShapes();
+
     // True while such a shape is drawn on this thread: the records it submits stay out of the frame's
     // clip.
     bool DrawingWideShape();

@@ -57,6 +57,8 @@ namespace
         Bottom,    // likewise, against its bottom edge
         Open,      // as Centered, without the frame's clip: the art the movie has past its stage shows around it
         OpenLeft,  // as Open, its frame against the picture's left edge (a wide picture's; the middle of a tall one)
+        Kept,      // with its own proportions about the middle of its own placement, unclipped: an effect placed
+                   // over a fighter, or over the screen, keeps its place and its shape
     };
 
     // A movie by its name in lower case with backslashes; a final '*' stands for any ending.
@@ -165,6 +167,25 @@ namespace
         { "menu\\menu_option", Shape::Open },
     };
 
+    // ROAN_KEEP_SHAPES (default on; =0: as before): no movie with art of its own is stretched on one axis. The
+    // covers of the whole screen that are art (a flash, the wipes) are enlarged alike on both axes to cover the
+    // picture (as the previous port does), the effects placed over the screen or a fighter keep their shape about
+    // their own middle (as the previous port draws them), the start of a fight and its pause cover a wide picture
+    // as a tall one, and the fighters' HUDs of a wide picture go to its edges in halves; widescreen_shapes.cpp
+    // moves only plain fills and repeating bitmaps. Only the plain covers (fades, black screens, the cutscenes'
+    // black stripes) are still spread over the picture.
+    constexpr Rule kKeptRules[] = {
+        { "white_flash", Shape::Filled },
+        { "wipe_*", Shape::Filled },
+        { "speedlines_*", Shape::Kept },
+        { "damage", Shape::Kept },
+        { "kosystem\\ko_flash", Shape::Kept },
+        { "hud_handseals", Shape::Kept },
+        { "chakracharge", Shape::Kept },
+        { "hud_fight_start_*", Shape::Filled },
+        { "menu\\menu_fightpause", Shape::Filled },
+    };
+
     // The HUD with the portrait and the bars, on a band that runs to the edge of the screen. The open
     // world shows one, which goes to the picture's edges; a fight shows one per fighter, with bands
     // from edge to edge, so those stay stretched in a wide picture (kTallRules has a tall one's).
@@ -188,6 +209,8 @@ namespace
         bool unlessCovering = false; // ...unless that placement spans the screen's width
         bool clipped = false;        // the records submitted are marked with clip
         gpu::DrawClip clip;
+        bool kept = false;           // the next placement keeps its proportions about its own middle in a picture
+        gpu::Stretch keptStretch;    // of that stretch, instead of going inside frame
     };
 
     // The draw records of a packet that are clipped: ranges of addresses, in the order they were filled.
@@ -306,8 +329,12 @@ namespace
             for (const Rule& rule : kTallRules)
                 if (Matches(rule, movie))
                     return rule.shape;
+        if (game::widescreen::KeepShapes())
+            for (const Rule& rule : kKeptRules)
+                if (Matches(rule, movie))
+                    return rule.shape;
         if (movie == kStatusHud)
-            return StatusHudsShown() >= kFightHuds ? Shape::Stretched : Shape::Edges;
+            return StatusHudsShown() >= kFightHuds && !game::widescreen::KeepShapes() ? Shape::Stretched : Shape::Edges;
         for (const Rule& rule : kRules)
             if (Matches(rule, movie))
                 return rule.shape;
@@ -438,6 +465,16 @@ PPC_FUNC(JADE_INTERFACE_PLACE)
     float width = LoadFloat(placement + jade::placement::kWidth);
     float top = LoadFloat(placement + jade::placement::kTop);
     float height = LoadFloat(placement + jade::placement::kHeight);
+    if (t_item.kept)
+    {
+        // Its own proportions about its own middle.
+        const gpu::Stretch& stretch = t_item.keptStretch;
+        StoreFloat(placement + jade::placement::kLeft, left + width * (1.0f - 1.0f / stretch.x) / 2);
+        StoreFloat(placement + jade::placement::kWidth, width / stretch.x);
+        StoreFloat(placement + jade::placement::kTop, top + height * (1.0f - 1.0f / stretch.y) / 2);
+        StoreFloat(placement + jade::placement::kHeight, height / stretch.y);
+        return;
+    }
     // Spanning the screen along the axis the frame is narrower on.
     bool covering = frame.width < 1.0f ? left <= 0.0f && left + width >= 1.0f : top <= 0.0f && top + height >= 1.0f;
     if (t_item.unlessCovering && covering)
@@ -486,6 +523,14 @@ PPC_FUNC(JADE_INTERFACE_MOVIE_DRAW)
         game::widescreen::EndShapes();
         break;
     }
+    case Shape::Kept:
+        t_item = {};
+        t_item.framed = true;
+        t_item.kept = true;
+        t_item.keptStretch = stretch;
+        ORIGINAL(JADE_INTERFACE_MOVIE_DRAW)(ctx, base);
+        t_item = {};
+        break;
     case Shape::Top:
     case Shape::Bottom:
     {

@@ -62,7 +62,8 @@ releases stay available until this one has its own.
   **32:9**, centred with bars where the window's shape differs. Wider than 16:9 (ultrawide, up to 32:9), the
   camera is widened and the picture shows more on the sides; taller (16:10 on the Steam Deck, down to 4:3), it
   shows more above and below at the same width (Vert+), with the full-screen effects over the whole picture and
-  the HUD against the top and bottom edges. The menus, dialogues, videos and HUD keep their shape; the title,
+  the HUD against the top and bottom edges. Nothing is stretched: the menus, dialogues, videos, HUD and effects
+  keep their proportions, only plain fills (fades, black stripes) spread over the picture; the title,
   the menus and the loading screens fill the picture as the previous port's do: their own art around the 16:9
   stage, their backgrounds enlarged alike on both axes to cover it, some pieces moved to its edges.
 - **Resolution**: the height of the picture the game is drawn at (720p, 800p, 1080p, 1440p, 4K, or any height
@@ -226,6 +227,10 @@ picture then holds for a refresh and jumps a refresh a few frames later (a step 
 when the camera moves fast); by default the picture's time catches up over a few frames and follows a frame rate
 the game keeps below the setting, and takes the real time only past a frame and a half (a hitch, a load) (for
 comparisons).
+`ROAN_KEEP_SHAPES=0` stretches some of the interface over a wider or taller picture, as before: the effects over
+a fighter or the screen (the hand seals, the chakra charge, the damage, the speed lines, a flash, the wipes), the
+start of a fight and its pause and the fighters' HUDs in a wide picture, and the bitmaps of the menus' bands and
+the dialogue box that do not repeat; by default each keeps its proportions (for comparisons).
 `ROAN_MENU_FILL=0` keeps the title, the menus and the loading screens in the 16:9 frame of a wider or taller
 picture (bars around them), and the pause and save menus' bands and paper spread over it, as before; by default
 they fill the picture as the previous port's do, nothing stretched (for comparisons).
@@ -319,8 +324,9 @@ Windows. Known gaps:
 - **Taller screens**: the dialogue box, the mini-games' prompts and the save icon stay in the 16:9 band; the
   side bands of the pause and save menus keep their 16:9 height (as in the previous port); and a save's thumbnail
   taken in a tall window is squeezed, as in a wide one.
-- **Ultrawide**: some HUD elements of the open world stay centered instead of at the screen's edges, and a
-  save's thumbnail taken in a wide window is squeezed.
+- **Ultrawide**: some HUD elements of the open world stay centered instead of at the screen's edges; the parts of
+  the dialogue box and the menus' bands drawn from bitmaps that do not repeat stay in the 16:9 frame (they would be
+  stretched); and a save's thumbnail taken in a wide window is squeezed.
 - **Controller bindings** cannot be changed yet; only the keyboard's.
 - With vsync off, the process may not exit after the window is closed.
 - There is no first-run setup screen yet: the game files are passed on the command line or placed in `game/`.

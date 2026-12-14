@@ -44,6 +44,8 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -416,6 +418,9 @@ namespace
         // height as well, and go to the picture's top and bottom with them.
         if (!textured && !(tallPicture && state.rule->kind == Kind::EdgeBands))
             return std::nullopt;
+        // A bitmap that does not repeat would be stretched: it stays in the frame (ROAN_KEEP_SHAPES).
+        if (textured && game::widescreen::KeepShapes() && mem::Load32(renderer + gfx::kWrap) != gfx::kWrapRepeat)
+            return std::nullopt;
         if (!state.hasMatrix || state.vertices == 0 || first >= state.vertexCount)
             return std::nullopt;
         Extent extent = Measure(state, first, count);
@@ -497,6 +502,15 @@ void game::widescreen::BeginShapes(std::string_view movie, const gpu::Stretch& s
 void game::widescreen::EndShapes()
 {
     t_state = {};
+}
+
+bool game::widescreen::KeepShapes()
+{
+    static const bool on = [] {
+        const char* value = std::getenv("ROAN_KEEP_SHAPES");
+        return value == nullptr || std::strcmp(value, "0") != 0;
+    }();
+    return on;
 }
 
 bool game::widescreen::DrawingWideShape()
