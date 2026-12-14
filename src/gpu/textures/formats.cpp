@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdlib>
 #include <cstring>
 #include <span>
 #include <utility>
@@ -303,12 +304,51 @@ namespace gpu::textures
         return (address >> log2Bytes) << log2Bytes;
     }
 
+    bool FastUntile()
+    {
+        static const bool on = [] {
+            const char* value = std::getenv("ROAN_PERF_UNTILE");
+            return value == nullptr || std::strcmp(value, "0") != 0;
+        }();
+        return on;
+    }
+
     bool ReadLevel(const GuestLevel& level, std::vector<uint8_t>& out)
     {
         uint32_t bytes = level.bytesPerBlock;
         uint32_t mode = SwapMode(level);
         out.resize(size_t(level.widthBlocks) * level.heightBlocks * bytes);
         uint8_t* to = out.data();
+        if (FastUntile())
+        {
+            // The blocks are read in runs that lie next to each other in memory: a whole row of a
+            // linear level, and in a tiled one the blocks of a row that share 16 bytes of a micro tile
+            // row (8 blocks of 1 or 2 bytes, 4 of 4, 2 of 8, 1 of 16), which TiledOffset2D places at
+            // consecutive offsets. Each run is copied at once and swapped as its blocks would be: the
+            // swap units (2 or 4 bytes) never straddle a block. The same blocks, bytes and failures as
+            // block by block.
+            uint32_t log2Bytes = uint32_t(std::bit_width(bytes)) - 1;
+            uint32_t tiledRun = std::min(8u, 16u >> log2Bytes);
+            for (uint32_t y = 0; y < level.heightBlocks; y++)
+            {
+                for (uint32_t x = 0; x < level.widthBlocks;)
+                {
+                    uint32_t run = level.widthBlocks - x;
+                    if (level.tiled)
+                        run = std::min(run, tiledRun - ((level.x0 + x) & (tiledRun - 1)));
+                    uint32_t at = BlockOffset(level, x, y);
+                    size_t span = size_t(run) * bytes;
+                    if (uint64_t(at) + span > level.bytes)
+                        return false;
+                    memcpy(to, level.memory + at, span);
+                    if (mode != 0)
+                        SwapBlock(to, uint32_t(span), mode);
+                    to += span;
+                    x += run;
+                }
+            }
+            return true;
+        }
         for (uint32_t y = 0; y < level.heightBlocks; y++)
         {
             for (uint32_t x = 0; x < level.widthBlocks; x++, to += bytes)
