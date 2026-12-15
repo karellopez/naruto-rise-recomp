@@ -8,11 +8,16 @@
 #include "game/render_packets.h"
 
 #include "game/addresses.h"
+#include "game/guest_call.h"
 #include "game/widescreen.h"
 #include "kernel/kernel.h"
 #include "log.h"
+#include "memory.h"
 
 #include <algorithm>
+#include <cstring>
+#include <cstdlib>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <mutex>
@@ -21,11 +26,15 @@ DECLARE_ORIGINAL(JADE_HAND_PACKET);
 DECLARE_ORIGINAL(JADE_DRAW_PACKET);
 DECLARE_ORIGINAL(JADE_DEVICE_LOCK);
 DECLARE_ORIGINAL(JADE_DEVICE_UNLOCK);
+DECLARE_ORIGINAL(JADE_PACKET_INIT);
+PPC_EXTERN_FUNC(JADE_RECORD_INIT);
 
 namespace game
 {
     namespace
     {
+        // JADE_RECORD_INIT's guest stack (it uses none): below the hook caller's frame.
+        constexpr uint32_t kInitStackGap = 256;
         std::atomic<uint64_t> g_handed{ 0 };
         std::atomic<uint64_t> g_read{ 0 };
         std::atomic<uint64_t> g_drawn{ 0 };
@@ -40,6 +49,69 @@ namespace game
         std::condition_variable g_readChanged;
         std::condition_variable g_drawnChanged;
         std::condition_variable g_holdChanged;
+
+        // The draw records of a packet. The game gives each of the two packets an array of 3200 records
+        // (224 bytes each), and its record allocator (820FBCE0) takes the next one without testing the
+        // array's end: a frame of more than 3200 draws writes its last records past the array, over the
+        // heap blocks that follow it (the scene manager's nodes, game objects, their modifiers), and the
+        // render thread then draws records that their blocks' owners rewrote. The console's frames stayed
+        // under it; here a picture wider or taller than 16:9 puts more of the world in view, and the first
+        // frames after a load draw more still (seen: 3388 records in a 16:10 picture; the game's code then
+        // called address 0, or a heap address, one or two frames later). Each packet gets an array of
+        // kRecordCapacity records instead, made and initialized as the game makes its own; the game's
+        // array stays allocated and unused (given back before a second initialization of the packet, so
+        // the game frees its own block). ROAN_RECORD_ARRAYS=0: the game's 3200, as before.
+        constexpr uint32_t kRecordCapacity = 16384;
+
+        struct RecordArrays
+        {
+            uint32_t packet = 0;
+            uint32_t game = 0; // the game's array (records, after its header)
+            uint32_t ours = 0; // ours
+        };
+        std::mutex g_recordMutex;
+        std::array<RecordArrays, 4> g_recordArrays{};
+        std::atomic<uint32_t> g_recordsLogged{ jade::packet::kGameRecordCapacity };
+
+        bool RecordArraysOn()
+        {
+            static const bool on = [] {
+                const char* value = std::getenv("ROAN_RECORD_ARRAYS");
+                bool enabled = value == nullptr || std::strcmp(value, "0") != 0;
+                if (!enabled)
+                    Log("render packets: the game's draw record arrays (ROAN_RECORD_ARRAYS=0)");
+                return enabled;
+            }();
+            return on;
+        }
+
+        // The packet's array, made as 820FB088 makes the game's: the header's count, then each record's
+        // fields as its loop sets them and JADE_RECORD_INIT.
+        uint32_t MakeRecordArray(PPCContext& ctx, uint8_t* base)
+        {
+            using namespace jade::packet;
+            uint32_t block = mem::Alloc(mem::Heap::Virtual, kRecordArrayHeader + kRecordCapacity * kRecordSize, 128);
+            if (block == 0)
+                return 0;
+            mem::Store32(block, kRecordCapacity);
+            uint32_t records = block + kRecordArrayHeader;
+            game::GuestCall call(ctx, kInitStackGap, 0);
+            for (uint32_t i = 0; i < kRecordCapacity; i++)
+            {
+                uint32_t record = records + i * kRecordSize;
+                for (uint32_t offset : { 28u, 32u, 36u, 40u, 44u, 164u, 168u })
+                    mem::Store32(record + offset, 0);
+                mem::Store32(record + 4, 0xFFFFFFFFu);
+                mem::Store16(record + 48, 0);
+                mem::Store16(record + 50, 0);
+                mem::Store8(record + 54, 0);
+                mem::Store16(record + 52, 0xFFFF);
+                PPCContext& init = call.Context();
+                init.r3.u64 = record;
+                JADE_RECORD_INIT(init, base);
+            }
+            return records;
+        }
 
         // On the render thread: a packet is being drawn, from the draw until the device lock is
         // released at the end of the render loop's iteration.
@@ -125,6 +197,23 @@ namespace game
 PPC_FUNC(JADE_HAND_PACKET)
 {
     kernel::GuestThread* thread = kernel::CurrentThread();
+    // The records of the packet handed (the one being built): a frame past the game's 3200 is logged, once per
+    // new most.
+    if (uint32_t renderer = mem::Load32(game::jade::kRenderer); renderer != 0)
+    {
+        uint32_t index = mem::Load32(renderer + game::jade::renderer::kBuiltPacket);
+        if (index < game::jade::renderer::kPacketCount)
+        {
+            uint32_t packet = renderer + game::jade::renderer::kPacketSize * index;
+            uint32_t records = mem::Load32(packet + game::jade::packet::kNextRecord);
+            uint32_t capacity = mem::Load32(packet + game::jade::packet::kRecordLimit);
+            uint32_t logged = game::g_recordsLogged.load(std::memory_order_relaxed);
+            if (records > logged && game::g_recordsLogged.compare_exchange_strong(logged, records, std::memory_order_relaxed))
+                Log("render packets: a frame of %u draw records, the most so far (the game's arrays hold %u, these %u)%s",
+                    records, game::jade::packet::kGameRecordCapacity, capacity,
+                    records > capacity ? ": past the end, the heap after the array is overwritten" : "");
+        }
+    }
     game::g_handing.store(thread, std::memory_order_release);
     ORIGINAL(JADE_HAND_PACKET)(ctx, base);
     game::widescreen::PacketHanded();
@@ -187,4 +276,63 @@ PPC_FUNC(JADE_DEVICE_UNLOCK)
         }
         game::g_drawnChanged.notify_all();
     }
+}
+
+// A packet's initialization (820FB088, r3 the packet): its lists, then its array of 3200 draw records from
+// the engine's allocator. Hooked to give the packet an array of kRecordCapacity records (above).
+PPC_FUNC(JADE_PACKET_INIT)
+{
+    using namespace game::jade::packet;
+    uint32_t packet = ctx.r3.u32;
+    game::RecordArrays* slot = nullptr;
+    {
+        std::lock_guard lock(game::g_recordMutex);
+        for (game::RecordArrays& arrays : game::g_recordArrays)
+            if (arrays.packet == packet || (slot == nullptr && arrays.packet == 0))
+                slot = &arrays;
+    }
+    // A second initialization frees the array it finds: give it back the game's own.
+    if (slot != nullptr && slot->packet == packet && mem::Load32(packet + kRecordArray) == slot->ours)
+    {
+        mem::Store32(packet + kRecordArray, slot->game);
+        mem::Store32(packet + kRecordLimit, kGameRecordCapacity);
+    }
+    ORIGINAL(JADE_PACKET_INIT)(ctx, base);
+    if (!game::RecordArraysOn() || slot == nullptr)
+        return;
+    uint32_t gameRecords = mem::Load32(packet + kRecordArray);
+    if (gameRecords == 0 || mem::Load32(packet + kRecordLimit) != kGameRecordCapacity ||
+        mem::Load32(packet + kNextRecord) != 0)
+    {
+        Log("render packets: packet %08X: its record array is not the game's 3200 (%08X, %u); left as it is", packet,
+            gameRecords, mem::Load32(packet + kRecordLimit));
+        return;
+    }
+    if (slot->packet == packet && slot->ours != 0)
+    {
+        // Ours is still there from the first initialization; the game made a new array of its own.
+        {
+            std::lock_guard lock(game::g_recordMutex);
+            slot->game = gameRecords;
+        }
+        mem::Store32(packet + kRecordArray, slot->ours);
+        mem::Store32(packet + kRecordLimit, game::kRecordCapacity);
+        return;
+    }
+    uint32_t records = game::MakeRecordArray(ctx, base);
+    if (records == 0)
+    {
+        Log("render packets: packet %08X: no memory for %u draw records; the game's %u kept", packet,
+            game::kRecordCapacity, kGameRecordCapacity);
+        return;
+    }
+    {
+        std::lock_guard lock(game::g_recordMutex);
+        *slot = { packet, gameRecords, records };
+    }
+    mem::Store32(packet + kRecordArray, records);
+    mem::Store32(packet + kRecordLimit, game::kRecordCapacity);
+    Log("render packets: packet %08X: room for %u draw records (%.1f MB; the game's array of %u stays unused)", packet,
+        game::kRecordCapacity, double(kRecordArrayHeader + game::kRecordCapacity * kRecordSize) / (1 << 20),
+        kGameRecordCapacity);
 }

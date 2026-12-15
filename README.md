@@ -256,6 +256,12 @@ they fill the picture as the previous port's do, nothing stretched (for comparis
 `ROAN_MENU_FRAME_RATE=0` shows the title, the menus and the loading screens (the frames without the game's fixed
 step) at the game's own 30 FPS, as before; by default they are paced at `video.frame_rate`, the game measuring the
 time of each frame as it does at its own rate (for comparisons).
+`ROAN_RECORD_ARRAYS=0` gives each of the renderer's two frames the game's array of 3,200 draw records, as before:
+the game takes the records from it without checking its end, and a frame with more draws wrote past it, over the
+game's heap (the first frames after loading a save from the main menu reach about 3,300 to 3,500 draws here, at
+16:9 too), so that the game crashed (an indirect call to 00000000) or misbehaved a frame or a few seconds later;
+by default each frame has room for 16,384 draw records (7 MB more memory), and the log names the most draws a frame
+made past 3,200 (for comparisons).
 `ROAN_PERF_LIBRARIES=0` makes the whole pipeline of a draw that has none ready at the draw, as before (a hitch of
 10 to 40 ms each on a first visit); by default the vertex and pixel shaders of the shader cache are made into
 pipeline libraries in the background ahead of the draws (kept in the pipeline cache), and such a draw links its

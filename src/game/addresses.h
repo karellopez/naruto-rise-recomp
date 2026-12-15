@@ -29,6 +29,8 @@
 #define JADE_POSE_COPY sub_82580968     // GEO_SKN_Compute4Display: the skin's bones, relative to the object, to JADE_BONE_COPY (r3 object, r4 geometry)
 #define JADE_HAND_PACKET sub_820EFFB8   // main thread: hands the filled packet to the render thread
 #define JADE_DRAW_PACKET sub_820FC008   // render thread: draws a handed packet (r3 packet)
+#define JADE_PACKET_INIT sub_820FB088   // makes a packet's lists and its array of draw records (r3 packet), once per packet
+#define JADE_RECORD_INIT sub_820FF8E8   // a draw record's state as the array's records start (r3 record)
 #define JADE_DEVICE_LOCK sub_820E73A8   // takes the D3D device lock (recursive, per thread; r3 the lock)
 #define JADE_DEVICE_UNLOCK sub_820E7428 // releases it
 #define JADE_END_OF_FRAME sub_8267DDC0  // main step row 11: the sector switch if the delivery did not run it, deferred destruction
@@ -335,6 +337,14 @@ namespace game::jade
     // A packet of the renderer.
     namespace packet
     {
+        // Its draw records: an array (+0) of +4 records, +8 the next one to take. The record allocator
+        // (820FBCE0) takes the next one without testing the end (+332 nonzero: from a shared pool instead).
+        constexpr uint32_t kRecordArray = 0;
+        constexpr uint32_t kRecordLimit = 4;
+        constexpr uint32_t kNextRecord = 8;
+        // The game's arrays: 3200 records, after an 8-byte header (+0 the count).
+        constexpr uint32_t kGameRecordCapacity = 3200;
+        constexpr uint32_t kRecordArrayHeader = 8;
         constexpr uint32_t kCurrentRecord = 3060; // the record being filled, 0 once submitted; records of a packet are filled at rising addresses
         constexpr uint32_t kRecordSize = 224;
     }
