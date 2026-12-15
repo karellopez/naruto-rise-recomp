@@ -59,22 +59,25 @@ releases stay available until this one has its own.
 
 - **Direct3D 12** (default on Windows) or **Vulkan** (`ROAN_GPU_API=vulkan`, and the only one on Linux).
 - **Aspect ratio**: **auto**, the window's own shape from 4:3 to 32:9, or a fixed **16:9**, **16:10**, **21:9** or
-  **32:9**, centred with bars where the window's shape differs. Wider than 16:9 (ultrawide, up to 32:9), the
-  camera is widened and the picture shows more on the sides; taller (16:10 on the Steam Deck, down to 4:3), it
-  shows more above and below at the same width (Vert+), with the full-screen effects over the whole picture and
-  the HUD against the top and bottom edges. Nothing is stretched: the menus, dialogues, videos, HUD and effects
-  keep their proportions, only plain fills (fades, black stripes) spread over the picture; the title,
+  **32:9**, centred with bars where the window's shape differs. **21:9** is the shape of the screens sold as
+  21:9, which are not all alike: that of the chosen resolution (2560×1080 and 5120×2160 are 64:27, 2.37;
+  1720×720 and 3440×1440 43:18, 2.39; 3840×1600 12:5, 2.40); with the resolution on **auto**, the screen's own
+  shape on a screen 2.33 to 2.40 times as wide as high, and 64:27 on another. Wider than 16:9 (ultrawide, up to
+  32:9), the camera is widened and the picture shows more on the sides; taller (16:10 on the Steam Deck, down to
+  4:3), it shows more above and below at the same width (Vert+), with the full-screen effects over the whole
+  picture and the HUD against the top and bottom edges. Nothing is stretched: the menus, dialogues, videos, HUD
+  and effects keep their proportions, only plain fills (fades, black stripes) spread over the picture; the title,
   the menus and the loading screens fill the picture as the previous port's do: their own art around the 16:9
   stage, their backgrounds enlarged alike on both axes to cover it, some pieces moved to its edges.
 - **Resolution**: the size the game is drawn at, or **auto**: the size the picture is shown at in the window.
   The port menu lists the usual resolutions of the chosen aspect ratio: 16:9 1280×720, 1600×900, 1920×1080,
-  2560×1440, 3840×2160; 16:10 1280×800, 1440×900, 1680×1050, 1920×1200, 2560×1600; 21:9 1680×720, 2520×1080,
-  3360×1440, 5040×2160 (an exact 21:9; screens sold as 21:9, such as 2560×1080, have their own list with
-  **auto**); 32:9 2560×720, 3840×1080, 5120×1440. With **auto** it lists those of the screen's shape, or for
-  another shape the size the picture is shown at and the same shape at 720, 1080, 1440 and 2160 lines. Changing
-  the aspect ratio moves the resolution to the size of the new shape with the nearest height. The settings file
-  keeps the height (any from 360 to 4320); the width follows the shape. The picture is reduced to the window by
-  area averaging.
+  2560×1440, 3840×2160; 16:10 1280×800, 1440×900, 1680×1050, 1920×1200, 2560×1600; 21:9 the ultrawide screens'
+  1720×720, 2560×1080, 3440×1440, 3840×1600, 5120×2160, each drawn in its own shape; 32:9 2560×720, 3840×1080,
+  5120×1440. With **auto** it lists those of the screen's shape, or for another shape the size the picture is
+  shown at and the same shape at 720, 1080, 1440 and 2160 lines. Changing the aspect ratio moves the resolution
+  to the size of the new shape with the nearest height. The settings file keeps the height (any from 360 to
+  4320); the width follows the shape. At 21:9 each height of the list is one size (1440 is 3440×1440), and
+  another height takes the shape of **auto**. The picture is reduced to the window by area averaging.
 - **Anti-aliasing**: the game's own 2× and 4× MSAA, or off, 2×, 4× or 8× in its place; **transparency
   anti-aliasing** for the cut-out edges of leaves, grass and hair.
 - **Anisotropic filtering** up to 16× on the game's textures.

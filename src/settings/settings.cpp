@@ -155,8 +155,10 @@ namespace settings
             { .table = "video", .key = "resolution", .variable = "ROAN_RESOLUTION", .kind = Kind::Height,
                 .defaultNumber = kAutoHeight, .minimum = kMinResolution, .maximum = kMaxResolution,
                 .comment = "The height of the picture the game is drawn at, in pixels; its width follows the aspect\n"
-                           "ratio (720 at 16:9 is 1280x720, 800 at 16:10 is 1280x800, 1080 at 16:9 is 1920x1080).\n"
-                           "\"auto\": the size the picture is shown at in the window. 360 to 4320. ROAN_RESOLUTION" },
+                           "ratio (720 at 16:9 is 1280x720, 800 at 16:10 is 1280x800, 1080 at 16:9 is 1920x1080; at\n"
+                           "21:9 the ultrawide sizes, each in its own shape: 720 is 1720x720, 1080 2560x1080, 1440\n"
+                           "3440x1440, 1600 3840x1600, 2160 5120x2160). \"auto\": the size the picture is shown at in\n"
+                           "the window. 360 to 4320. ROAN_RESOLUTION" },
             { .table = "video", .key = "msaa", .variable = "ROAN_MSAA", .kind = Kind::Level,
                 .levels = kMultisamplingLevels,
                 .comment = "\"game\": the game's own multisampling (2x and 4x); 1 (off), 2, 4, 8: in place of it, lowered\n"
@@ -171,9 +173,11 @@ namespace settings
             { .table = "video", .key = "aspect_ratio", .variable = "ROAN_ASPECT_RATIO", .kind = Kind::Choice,
                 .choices = kAspectRatios,
                 .comment = "The shape of the picture. auto: the window's (from 4:3 to 32:9); 16:9, 16:10, 21:9, 32:9:\n"
-                           "that shape, centred, with bars where the window's differs. Wider than 16:9 shows more on the\n"
-                           "sides, taller more above and below; the interface and the videos keep their own shape.\n"
-                           "ROAN_ASPECT_RATIO" },
+                           "that shape, centred, with bars where the window's differs. 21:9 is the shape of ultrawide\n"
+                           "screens: that of the resolution's size (2560x1080 2.37, 3440x1440 2.39, 3840x1600 2.40); with\n"
+                           "resolution \"auto\" (or another height), the window's if it is 2.33 to 2.40 times as wide as\n"
+                           "high, else 2560x1080's. Wider than 16:9 shows more on the sides, taller more above and below;\n"
+                           "the interface and the videos keep their own shape. ROAN_ASPECT_RATIO" },
             { .table = "video", .key = "image_fit", .variable = "ROAN_IMAGE_FIT", .kind = Kind::Choice,
                 .choices = kImageFits,
                 .comment = "How the picture fills the window: aspect (the largest rectangle of its shape), stretch (the\n"

@@ -57,7 +57,7 @@ namespace settings
                    // above and below
         Ratio16x9, // the game's own
         Ratio16x10,
-        Ratio21x9,
+        Ratio21x9, // the shapes of the screens sold as 21:9, by the resolution (gpu::PictureStretch)
         Ratio32x9,
     };
 

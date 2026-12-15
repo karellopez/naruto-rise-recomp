@@ -216,9 +216,18 @@ namespace gpu
 
     Stretch PictureStretch()
     {
+        return PictureStretch(::settings::Resolution());
+    }
+
+    Stretch PictureStretch(uint32_t resolution)
+    {
         uint32_t width = 0, height = 0;
         if (!host::WindowPixelSize(width, height))
             return {};
+        // A picture of that width over height: its shape over 16:9's, widened.
+        auto wideShape = [](uint32_t shapeWidth, uint32_t shapeHeight) -> Stretch {
+            return { float(double(shapeWidth) * 9.0 / (double(shapeHeight) * 16.0)), 1.0f };
+        };
         switch (::settings::GetAspectRatio())
         {
         case ::settings::AspectRatio::Auto:
@@ -228,7 +237,15 @@ namespace gpu
         case ::settings::AspectRatio::Ratio16x10:
             return { 1.0f, 10.0f / 9.0f };
         case ::settings::AspectRatio::Ratio21x9:
-            return { 21.0f / 16.0f, 1.0f };
+            // The resolution's ultrawide size, each in its own shape; for "auto" (or another height) the
+            // window's shape when it is of the 21:9 family, else the most common one.
+            for (const PictureSize& size : kUltrawideSizes)
+                if (size.height == resolution)
+                    return wideShape(size.width, size.height);
+            if (height != 0 && uint64_t(width) * 100 >= uint64_t(height) * kUltrawideMinShape &&
+                uint64_t(width) * 100 <= uint64_t(height) * kUltrawideMaxShape)
+                return wideShape(width, height);
+            return wideShape(kUltrawideShape.width, kUltrawideShape.height);
         case ::settings::AspectRatio::Ratio32x9:
             return { kMaxWideStretch, 1.0f };
         }

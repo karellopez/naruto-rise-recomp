@@ -247,9 +247,10 @@ namespace ui::pages
             return rates;
         }
 
-        // The common resolutions of each aspect ratio, as heights (the width follows the shape), with the
-        // stretch gpu::PictureStretch gives that ratio. 21:9 is the engine's exact 21:9 (2.33): the screens
-        // sold as 21:9 (2560x1080, 3440x1440) are a little wider and get their own list with AUTO.
+        // The common resolutions of the shapes the picture can take, as heights (the width follows the shape),
+        // with the stretch gpu::PictureStretch gives that shape: those of 16:9, 16:10 and 32:9, and those of an
+        // exact 21:9 (2.33) for AUTO in a window of that shape. The aspect ratio 21:9 has its own list, the
+        // ultrawide screens' sizes (gpu::kUltrawideSizes), each drawn in its own shape.
         struct ShapeResolutions
         {
             gpu::Stretch stretch;
@@ -262,7 +263,7 @@ namespace ui::pages
             { { gpu::kMaxWideStretch, 1.0f }, { 720, 1080, 1440 } },             // 32:9, 2560x720 to 5120x1440
         };
 
-        // The heights offered for a picture of that stretch: its aspect ratio's list; for another shape (AUTO on a
+        // The heights offered for a picture of that stretch: its shape's list; for another shape (AUTO on a
         // screen or window of another shape) the height the picture is shown at and 720, 1080, 1440 and 2160.
         std::vector<uint32_t> HeightsFor(gpu::Stretch stretch)
         {
@@ -285,11 +286,23 @@ namespace ui::pages
             return heights;
         }
 
-        // The resolutions offered now, as heights: 0 (AUTO), then the list of the picture's shape, with a stored
-        // height that is not among them (chosen at another shape, or written in the file) in its place.
+        // The heights of the aspect ratio's list: at 21:9 the ultrawide screens' sizes, otherwise the list of the
+        // picture's shape.
+        std::vector<uint32_t> Heights()
+        {
+            if (settings::GetAspectRatio() != settings::AspectRatio::Ratio21x9)
+                return HeightsFor(gpu::PictureStretch());
+            std::vector<uint32_t> heights;
+            for (const gpu::PictureSize& size : gpu::kUltrawideSizes)
+                heights.push_back(size.height);
+            return heights;
+        }
+
+        // The resolutions offered now, as heights: 0 (AUTO), then the aspect ratio's list, with a stored height
+        // that is not among them (chosen at another shape, or written in the file) in its place.
         std::vector<uint32_t> Resolutions()
         {
-            std::vector<uint32_t> heights = HeightsFor(gpu::PictureStretch());
+            std::vector<uint32_t> heights = Heights();
             heights.insert(heights.begin(), 0);
             uint32_t stored = settings::Resolution();
             if (std::find(heights.begin(), heights.end(), stored) == heights.end())
@@ -297,13 +310,13 @@ namespace ui::pages
             return heights;
         }
 
-        // A resolution as the picture's width and height at its shape now ("1280 X 800"), the internal
-        // resolution the renderer draws at.
+        // A resolution as the picture's width and height in the shape it is drawn at ("1280 X 800"), the
+        // internal resolution the renderer draws at.
         std::string ResolutionName(uint32_t height)
         {
             if (height == 0)
                 return "AUTO";
-            gpu::Scale scale = gpu::ScaleForHeight(height, gpu::PictureStretch());
+            gpu::Scale scale = gpu::ScaleForHeight(height, gpu::PictureStretch(height));
             return std::to_string(scale.Width(gpu::kVideoWidth)) + " X " + std::to_string(scale.Height(gpu::kVideoHeight));
         }
 
@@ -314,7 +327,7 @@ namespace ui::pages
             uint32_t height = settings::Resolution();
             if (height == 0 || settings::IsOverridden(Setting::Resolution))
                 return;
-            std::vector<uint32_t> heights = HeightsFor(gpu::PictureStretch());
+            std::vector<uint32_t> heights = Heights();
             auto distance = [height](uint32_t other) { return other > height ? other - height : height - other; };
             uint32_t nearest = *std::min_element(heights.begin(), heights.end(), [&](uint32_t a, uint32_t b) {
                 return distance(a) < distance(b) || (distance(a) == distance(b) && a < b);
@@ -463,15 +476,16 @@ namespace ui::pages
                 "The shape of the picture. AUTO: your screen's (or window's). Another shape is shown in the middle, "
                 "with black bars where your screen differs: wider shows more at the sides, taller more above and "
                 "below. Menus, texts and videos keep their own proportions. RESOLUTION then offers the sizes of "
-                "this shape.",
+                "this shape (at 21:9, those of ultrawide screens).",
                 Setting::AspectRatio,
                 [] { return std::vector<std::string>(std::begin(kAspectRatioNames), std::end(kAspectRatioNames)); },
                 [] { return int(settings::GetAspectRatio()); },
                 [](int index) { settings::SetAspectRatio(settings::AspectRatio(index)); }, FollowAspectRatio));
 
             Row resolution = PortChoice("RESOLUTION",
-                "The resolution the game is drawn at, in the shape of ASPECT RATIO. AUTO: your screen's (the size "
-                "the picture is shown at). Higher is sharper and costs more of the graphics card.",
+                "The resolution the game is drawn at, in the shape of ASPECT RATIO; at 21:9 each size keeps its own "
+                "shape, as ultrawide screens do. AUTO: your screen's (the size the picture is shown at). Higher is "
+                "sharper and costs more of the graphics card.",
                 Setting::Resolution,
                 [] {
                     std::vector<std::string> names;
