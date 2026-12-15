@@ -73,11 +73,12 @@ releases stay available until this one has its own.
   The port menu lists the usual resolutions of the chosen aspect ratio: 16:9 1280×720, 1600×900, 1920×1080,
   2560×1440, 3840×2160; 16:10 1280×800, 1440×900, 1680×1050, 1920×1200, 2560×1600; 21:9 the ultrawide screens'
   1720×720, 2560×1080, 3440×1440, 3840×1600, 5120×2160, each drawn in its own shape; 32:9 2560×720, 3840×1080,
-  5120×1440. With **auto** it lists those of the screen's shape, or for another shape the size the picture is
-  shown at and the same shape at 720, 1080, 1440 and 2160 lines. Changing the aspect ratio moves the resolution
-  to the size of the new shape with the nearest height. The settings file keeps the height (any from 360 to
-  4320); the width follows the shape. At 21:9 each height of the list is one size (1440 is 3440×1440), and
-  another height takes the shape of **auto**. The picture is reduced to the window by area averaging.
+  5120×1440, 7680×2160 (the "dual 4K" screens). With **auto** it lists those of the screen's shape, or for
+  another shape the size the picture is shown at and the same shape at 720, 1080, 1440 and 2160 lines. Changing
+  the aspect ratio moves the resolution to the size of the new shape with the nearest height. The settings file
+  keeps the height (any from 360 to 4320); the width follows the shape. At 21:9 each height of the list is one
+  size (1440 is 3440×1440), and another height takes the shape of **auto**. The picture is reduced to the window
+  by area averaging.
 - **Anti-aliasing**: the game's own 2× and 4× MSAA, or off, 2×, 4× or 8× in its place; **transparency
   anti-aliasing** for the cut-out edges of leaves, grass and hair.
 - **Anisotropic filtering** up to 16× on the game's textures.

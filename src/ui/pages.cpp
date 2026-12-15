@@ -260,7 +260,7 @@ namespace ui::pages
             { { 1.0f, 1.0f }, { 720, 900, 1080, 1440, 2160 } },                  // 16:9, 1280x720 to 3840x2160
             { { 1.0f, 10.0f / 9.0f }, { 800, 900, 1050, 1200, 1600 } },          // 16:10, 1280x800 to 2560x1600
             { { 21.0f / 16.0f, 1.0f }, { 720, 1080, 1440, 2160 } },              // 21:9, 1680x720 to 5040x2160
-            { { gpu::kMaxWideStretch, 1.0f }, { 720, 1080, 1440 } },             // 32:9, 2560x720 to 5120x1440
+            { { gpu::kMaxWideStretch, 1.0f }, { 720, 1080, 1440, 2160 } },       // 32:9, 2560x720 to 7680x2160 (dual 4K)
         };
 
         // The heights offered for a picture of that stretch: its shape's list; for another shape (AUTO on a
