@@ -8,13 +8,22 @@
 
 #include "gpu/guest/addresses.h"
 #include "gpu/renderer/renderer.h"
+#include "gpu/renderer/shader_cache.h"
 #include "kernel/kernel.h"
+#include "log.h"
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #define XXH_INLINE_ALL
 #include <xxhash.h>
@@ -73,6 +82,40 @@ namespace gpu::guest
             return registers;
         }
 
+        // A shader the game creates that the shader cache lacks (the game made it while it ran, so no shader
+        // database holds it, and its draws are skipped) is saved once, as a shader database stores it (the virtual
+        // part, then the physical part), to <user data>/shader-capture/<vs|ps>-<key>.bin. Copied to
+        // game/shader-capture/, scripts/recompile.sh translates it into the next build's cache. ROAN_SHADER_CAPTURE=0:
+        // nothing is saved.
+        void CaptureMissing(uint64_t key, bool pixel, uint32_t container, uint32_t virtualSize, uint32_t physical,
+            uint32_t physicalSize)
+        {
+            static const bool enabled = [] {
+                const char* value = std::getenv("ROAN_SHADER_CAPTURE");
+                return value == nullptr || std::strcmp(value, "0") != 0;
+            }();
+            if (!enabled || gpu::ShaderCacheHasKey(key))
+                return;
+            static std::mutex mutex;
+            static std::unordered_set<uint64_t> saved;
+            std::lock_guard lock(mutex);
+            if (!saved.insert(key).second)
+                return;
+            std::error_code error;
+            std::filesystem::path directory = kernel::UserDir() / "shader-capture";
+            std::filesystem::create_directories(directory, error);
+            char name[40];
+            std::snprintf(name, sizeof(name), "%s-%016llX.bin", pixel ? "ps" : "vs", (unsigned long long)key);
+            std::filesystem::path path = directory / name;
+            std::ofstream file(path, std::ios::binary | std::ios::trunc);
+            file.write(reinterpret_cast<const char*>(mem::Ptr(container)), virtualSize);
+            file.write(reinterpret_cast<const char*>(mem::Ptr(physical)), physicalSize);
+            file.close();
+            bool written = !file.fail();
+            Log("gpu: shader %016llX is not in the shader cache: %s %s", (unsigned long long)key,
+                written ? "saved to" : "could not be saved to", path.string().c_str());
+        }
+
         // The shader of an object just created, or null when its container does not read as one
         // (logged once).
         std::shared_ptr<ShaderInfo> ReadShader(uint32_t object, bool pixel)
@@ -99,6 +142,7 @@ namespace gpu::guest
 
             auto info = std::make_shared<ShaderInfo>();
             info->key = XXH3_64bits_digest(&state);
+            CaptureMissing(info->key, pixel, container, virtualSize, physical, physicalSize);
             info->pixel = pixel;
             info->constantRegisters = ReadConstantRegisters(object, container, virtualSize);
             if (pixel)

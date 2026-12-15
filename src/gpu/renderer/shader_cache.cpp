@@ -41,6 +41,15 @@ namespace gpu
         }
     }
 
+    bool ShaderCacheHasKey(uint64_t key)
+    {
+        const ShaderCacheEntry* begin = g_shaderCacheEntries;
+        const ShaderCacheEntry* end = begin + g_shaderCacheEntryCount;
+        const ShaderCacheEntry* entry = std::lower_bound(begin, end, key,
+            [](const ShaderCacheEntry& e, uint64_t hash) { return e.hash < hash; });
+        return entry != end && entry->hash == key;
+    }
+
     ShaderCache::ShaderCache(plume::RenderShaderFormat format) : format_(format)
     {
         CompressedCache cache = CacheOf(format);

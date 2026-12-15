@@ -40,6 +40,9 @@ extern const size_t g_spirvCacheDecompressedSize;
 
 namespace gpu
 {
+    // Whether the generated table has a shader with the key (in any format). Any thread.
+    bool ShaderCacheHasKey(uint64_t key);
+
     // The translated shaders in one format, DXIL (only where D3D12 is built) or SPIR-V, decompressed
     // once. Read-only after construction, so any thread may use it.
     class ShaderCache

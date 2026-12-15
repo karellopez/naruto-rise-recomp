@@ -238,6 +238,10 @@ game left in the view, as before: the tick's in the first frame after a tick and
 so that in a zoom (a sprint's start and stop in the village, a fight's camera) the picture steps ahead and back once
 per tick; by default it is built from the field of view the frame's camera is drawn with, as at the game's own
 rate (for comparisons).
+`ROAN_SHADER_CAPTURE=0` saves nothing; by default a shader the game creates that the shader cache lacks (the game
+makes some of its shaders while it runs, so no shader database holds them, and their draws are skipped) is saved
+once, as a shader database stores it, to `data/user/shader-capture/<vs|ps>-<key>.bin`, and the log names the file.
+Copied to `game/shader-capture/`, `scripts/recompile.sh` translates it into the next build's shader cache.
 `ROAN_KEEP_SHAPES=0` stretches some of the interface over a wider or taller picture, as before: the effects over
 a fighter or the screen (the hand seals, the chakra charge, the damage, the speed lines, a flash, the wipes), the
 start of a fight and its pause and the fighters' HUDs in a wide picture, and the bitmaps of the menus' bands and
