@@ -66,9 +66,15 @@ releases stay available until this one has its own.
   keep their proportions, only plain fills (fades, black stripes) spread over the picture; the title,
   the menus and the loading screens fill the picture as the previous port's do: their own art around the 16:9
   stage, their backgrounds enlarged alike on both axes to cover it, some pieces moved to its edges.
-- **Resolution**: the height of the picture the game is drawn at (720p, 800p, 1080p, 1440p, 4K, or any height
-  from 360 to 4320), its width following the aspect ratio (800p at 16:10 is 1280×800), or **auto**: the size the
-  picture is shown at in the window. The picture is reduced to the window by area averaging.
+- **Resolution**: the size the game is drawn at, or **auto**: the size the picture is shown at in the window.
+  The port menu lists the usual resolutions of the chosen aspect ratio: 16:9 1280×720, 1600×900, 1920×1080,
+  2560×1440, 3840×2160; 16:10 1280×800, 1440×900, 1680×1050, 1920×1200, 2560×1600; 21:9 1680×720, 2520×1080,
+  3360×1440, 5040×2160 (an exact 21:9; screens sold as 21:9, such as 2560×1080, have their own list with
+  **auto**); 32:9 2560×720, 3840×1080, 5120×1440. With **auto** it lists those of the screen's shape, or for
+  another shape the size the picture is shown at and the same shape at 720, 1080, 1440 and 2160 lines. Changing
+  the aspect ratio moves the resolution to the size of the new shape with the nearest height. The settings file
+  keeps the height (any from 360 to 4320); the width follows the shape. The picture is reduced to the window by
+  area averaging.
 - **Anti-aliasing**: the game's own 2× and 4× MSAA, or off, 2×, 4× or 8× in its place; **transparency
   anti-aliasing** for the cut-out edges of leaves, grass and hair.
 - **Anisotropic filtering** up to 16× on the game's textures.

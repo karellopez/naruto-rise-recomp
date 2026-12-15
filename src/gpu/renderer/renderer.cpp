@@ -100,17 +100,6 @@ namespace gpu
         // follow it: each change of scale or sample count makes the surfaces again.
         constexpr auto kShapeSettle = std::chrono::milliseconds(300);
 
-        // The factor over the title's 1280x720 that gives a picture of that stretch (gpu::PictureStretch)
-        // `height` lines: height over the title's 720 times the stretch. A factor within 1e-5 of a hundredth
-        // is that hundredth, so that a height made from such a factor (the resolution_scale of earlier
-        // builds, 1 to 4 to the hundredth) gives its scale back to the bit.
-        float FactorForHeight(uint32_t height, Stretch stretch)
-        {
-            double factor = double(height) / (double(kVideoHeight) * double(stretch.y));
-            double hundredths = std::round(factor * 100.0) / 100.0;
-            return float(std::fabs(factor - hundredths) < 1e-5 ? hundredths : factor);
-        }
-
         // The scale of the factor asked for in a picture stretched that much wider or taller than 16:9
         // (gpu::PictureStretch), each axis lowered so that the largest surface fits the device's textures.
         Scale ChooseScale(float resolutionScale, Stretch stretch, const plume::RenderDevice& device)

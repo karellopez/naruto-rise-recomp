@@ -11,6 +11,7 @@
 #include "game/menu_entries.h"
 #include "gpu/gpu.h"
 #include "gpu/renderer/renderer.h"
+#include "gpu/renderer/scale.h"
 #include "gpu/settings.h"
 #include "host/audio.h"
 #include "host/input.h"
@@ -60,6 +61,7 @@ namespace ui::pages
             std::function<int()> get;                          // the index, step or 0/1
             std::function<void(int)> set;
             std::function<std::string(int)> number; // Bar: the text beside it
+            bool namesFollow = false; // Choice: its names change with other values (a row, the window): redrawn then
             std::function<void()> reset;
             std::function<std::string()> locked; // why it cannot change now, or ""
             PadInput input = PadInput::A;        // Keys
@@ -92,6 +94,7 @@ namespace ui::pages
             std::vector<Row> rows;    // the shown tab's rows
             std::vector<int> shown;   // each row's value as last drawn
             std::vector<std::string> shownLock; // each row's lock as last drawn
+            std::vector<std::string> shownNames; // the names of a row whose names follow others, as last drawn
             std::vector<bool> dirty;
             int current = -1;         // the row described
             bool rebuild = false;
@@ -244,21 +247,82 @@ namespace ui::pages
             return rates;
         }
 
-        // The resolutions offered, as the picture's height (0: auto), with a stored one that is not among them
-        // in its place.
-        std::vector<uint32_t> Resolutions()
+        // The common resolutions of each aspect ratio, as heights (the width follows the shape), with the
+        // stretch gpu::PictureStretch gives that ratio. 21:9 is the engine's exact 21:9 (2.33): the screens
+        // sold as 21:9 (2560x1080, 3440x1440) are a little wider and get their own list with AUTO.
+        struct ShapeResolutions
         {
-            std::vector<uint32_t> heights = { 0, 720, 800, 1080, 1440, 2160 };
-            uint32_t stored = settings::Resolution();
-            if (std::find(heights.begin(), heights.end(), stored) == heights.end())
-                heights.insert(std::find_if(heights.begin() + 1, heights.end(), [&](uint32_t height) { return height > stored; }),
-                    stored);
+            gpu::Stretch stretch;
+            std::vector<uint32_t> heights;
+        };
+        const ShapeResolutions kShapeResolutions[] = {
+            { { 1.0f, 1.0f }, { 720, 900, 1080, 1440, 2160 } },                  // 16:9, 1280x720 to 3840x2160
+            { { 1.0f, 10.0f / 9.0f }, { 800, 900, 1050, 1200, 1600 } },          // 16:10, 1280x800 to 2560x1600
+            { { 21.0f / 16.0f, 1.0f }, { 720, 1080, 1440, 2160 } },              // 21:9, 1680x720 to 5040x2160
+            { { gpu::kMaxWideStretch, 1.0f }, { 720, 1080, 1440 } },             // 32:9, 2560x720 to 5120x1440
+        };
+
+        // The heights offered for a picture of that stretch: its aspect ratio's list; for another shape (AUTO on a
+        // screen or window of another shape) the height the picture is shown at and 720, 1080, 1440 and 2160.
+        std::vector<uint32_t> HeightsFor(gpu::Stretch stretch)
+        {
+            for (const ShapeResolutions& shape : kShapeResolutions)
+                if (std::fabs(stretch.x - shape.stretch.x) < 1e-3f && std::fabs(stretch.y - shape.stretch.y) < 1e-3f)
+                    return shape.heights;
+            std::vector<uint32_t> heights = { 720, 1080, 1440, 2160 };
+            uint32_t width = 0, height = 0;
+            if (host::WindowPixelSize(width, height) && width != 0 && height != 0)
+            {
+                // The largest picture of its shape in the window, as the present shows it (Presenter::Shown).
+                double pictureWidth = double(gpu::kVideoWidth) * double(stretch.x);
+                double pictureHeight = double(gpu::kVideoHeight) * double(stretch.y);
+                double scale = std::min(double(width) / pictureWidth, double(height) / pictureHeight);
+                uint32_t shown = std::clamp(uint32_t(std::lround(pictureHeight * scale)), settings::kMinResolution,
+                    settings::kMaxResolution);
+                if (std::find(heights.begin(), heights.end(), shown) == heights.end())
+                    heights.insert(std::upper_bound(heights.begin(), heights.end(), shown), shown);
+            }
             return heights;
         }
 
+        // The resolutions offered now, as heights: 0 (AUTO), then the list of the picture's shape, with a stored
+        // height that is not among them (chosen at another shape, or written in the file) in its place.
+        std::vector<uint32_t> Resolutions()
+        {
+            std::vector<uint32_t> heights = HeightsFor(gpu::PictureStretch());
+            heights.insert(heights.begin(), 0);
+            uint32_t stored = settings::Resolution();
+            if (std::find(heights.begin(), heights.end(), stored) == heights.end())
+                heights.insert(std::upper_bound(heights.begin() + 1, heights.end(), stored), stored);
+            return heights;
+        }
+
+        // A resolution as the picture's width and height at its shape now ("1280 X 800"), the internal
+        // resolution the renderer draws at.
         std::string ResolutionName(uint32_t height)
         {
-            return height == 0 ? "AUTO" : height == 2160 ? "4K" : std::to_string(height) + "P";
+            if (height == 0)
+                return "AUTO";
+            gpu::Scale scale = gpu::ScaleForHeight(height, gpu::PictureStretch());
+            return std::to_string(scale.Width(gpu::kVideoWidth)) + " X " + std::to_string(scale.Height(gpu::kVideoHeight));
+        }
+
+        // After the aspect ratio changed (its row or its default): a chosen resolution moves to the one of the
+        // new shape's list with the nearest height (the lower of two as near); AUTO stays AUTO.
+        void FollowAspectRatio()
+        {
+            uint32_t height = settings::Resolution();
+            if (height == 0 || settings::IsOverridden(Setting::Resolution))
+                return;
+            std::vector<uint32_t> heights = HeightsFor(gpu::PictureStretch());
+            auto distance = [height](uint32_t other) { return other > height ? other - height : height - other; };
+            uint32_t nearest = *std::min_element(heights.begin(), heights.end(), [&](uint32_t a, uint32_t b) {
+                return distance(a) < distance(b) || (distance(a) == distance(b) && a < b);
+            });
+            if (nearest == height)
+                return;
+            settings::SetResolution(nearest);
+            ApplyResolution();
         }
 
         // In the order of settings::AspectRatio.
@@ -396,18 +460,18 @@ namespace ui::pages
                 game::options::kBrightness, 6, 2, 10));
 
             rows.push_back(PortChoice("ASPECT RATIO",
-                "The shape of the picture. AUTO: the shape of the screen or window (from 4:3 to 32:9). A fixed shape "
-                "is kept, centred, with black bars where the screen's shape differs. Wider than 16:9 shows more on "
-                "the sides, taller more above and below; menus, texts and videos keep their own proportions.",
+                "The shape of the picture. AUTO: your screen's (or window's). Another shape is shown in the middle, "
+                "with black bars where your screen differs: wider shows more at the sides, taller more above and "
+                "below. Menus, texts and videos keep their own proportions. RESOLUTION then offers the sizes of "
+                "this shape.",
                 Setting::AspectRatio,
                 [] { return std::vector<std::string>(std::begin(kAspectRatioNames), std::end(kAspectRatioNames)); },
                 [] { return int(settings::GetAspectRatio()); },
-                [](int index) { settings::SetAspectRatio(settings::AspectRatio(index)); }, nullptr));
+                [](int index) { settings::SetAspectRatio(settings::AspectRatio(index)); }, FollowAspectRatio));
 
-            rows.push_back(PortChoice("RESOLUTION",
-                "The height in pixels of the picture the game is drawn at; its width follows the aspect ratio (800P "
-                "at 16:10 is 1280 x 800, 1080P at 16:9 is 1920 x 1080). AUTO: the size the picture is shown at. "
-                "Higher is sharper and smoother, and costs more of the graphics card.",
+            Row resolution = PortChoice("RESOLUTION",
+                "The resolution the game is drawn at, in the shape of ASPECT RATIO. AUTO: your screen's (the size "
+                "the picture is shown at). Higher is sharper and costs more of the graphics card.",
                 Setting::Resolution,
                 [] {
                     std::vector<std::string> names;
@@ -424,7 +488,9 @@ namespace ui::pages
                     if (index >= 0 && index < int(heights.size()))
                         settings::SetResolution(heights[size_t(index)]);
                 },
-                ApplyResolution));
+                ApplyResolution);
+            resolution.namesFollow = true;
+            rows.push_back(std::move(resolution));
 
             rows.push_back(LevelChoice("ANTI-ALIASING",
                 "Multisampling: smooths the edges of polygons. GAME: the game's own (4x on the scene). Lowered to "
@@ -589,6 +655,24 @@ namespace ui::pages
             return row.get ? row.get() : 0;
         }
 
+        // The names of a row whose names follow other values, to see them change; "" for the others.
+        std::string NamesOf(const Row& row)
+        {
+            std::string names;
+            if (row.namesFollow && row.choices)
+                for (const std::string& name : row.choices())
+                    names += name + "\n";
+            return names;
+        }
+
+        // A row's names may change when another row does.
+        void FollowingRowsDirty(State& pages)
+        {
+            for (size_t i = 0; i < pages.rows.size(); i++)
+                if (pages.rows[i].namesFollow)
+                    pages.dirty[i] = true;
+        }
+
 
         std::string ValueMarkup(size_t index, const Row& row)
         {
@@ -678,7 +762,13 @@ namespace ui::pages
                 std::vector<std::string> choices = row.choices();
                 if (choices.size() <= 8)
                     for (size_t i = 0; i < choices.size(); i++)
-                        list += (i == 0 ? "" : " &nbsp; ") + Escape(choices[i]);
+                    {
+                        // A name is not broken over two lines ("1280 X 800").
+                        std::string name = Escape(choices[i]);
+                        for (size_t at = name.find(' '); at != std::string::npos; at = name.find(' ', at))
+                            name.replace(at, 1, "&nbsp;");
+                        list += (i == 0 ? "" : " &nbsp; ") + name;
+                    }
             }
             values->SetInnerRML(list);
             std::string lock = Lock(row);
@@ -719,6 +809,7 @@ namespace ui::pages
             pages.builtJapanese = JapaneseVoicesShown();
             pages.shown.assign(pages.rows.size(), 0);
             pages.shownLock.assign(pages.rows.size(), {});
+            pages.shownNames.assign(pages.rows.size(), {});
             pages.dirty.assign(pages.rows.size(), false);
             std::string markup;
             for (size_t i = 0; i < pages.rows.size(); i++)
@@ -726,6 +817,7 @@ namespace ui::pages
                 markup += RowMarkup(i, pages.rows[i]);
                 pages.shown[i] = Value(pages.rows[i]);
                 pages.shownLock[i] = Lock(pages.rows[i]);
+                pages.shownNames[i] = NamesOf(pages.rows[i]);
             }
             container->SetInnerRML(markup);
             container->SetScrollTop(0.0f);
@@ -741,6 +833,7 @@ namespace ui::pages
             const Row& row = pages.rows[index];
             pages.shown[index] = Value(row);
             pages.shownLock[index] = Lock(row);
+            pages.shownNames[index] = NamesOf(row);
             Rml::Element* element = pages.menu->GetElementById("row-" + std::to_string(index));
             if (element == nullptr)
                 return;
@@ -803,6 +896,7 @@ namespace ui::pages
                 return;
             row.set(value);
             pages.dirty[size_t(index)] = true;
+            FollowingRowsDirty(pages);
         }
 
         void Step(State& pages, int index, int delta)
@@ -825,6 +919,7 @@ namespace ui::pages
                 std::fill(pages.dirty.begin(), pages.dirty.end(), true);
             else
                 pages.dirty[size_t(index)] = true;
+            FollowingRowsDirty(pages);
         }
 
         void ShowTab(State& pages, int tab)
@@ -1060,7 +1155,8 @@ namespace ui::pages
             return;
         pages.nextCheck = now + std::chrono::milliseconds(250);
         for (size_t i = 0; i < pages.rows.size(); i++)
-            if (Value(pages.rows[i]) != pages.shown[i] || Lock(pages.rows[i]) != pages.shownLock[i])
+            if (Value(pages.rows[i]) != pages.shown[i] || Lock(pages.rows[i]) != pages.shownLock[i] ||
+                NamesOf(pages.rows[i]) != pages.shownNames[i])
                 Refresh(pages, i);
     }
 }

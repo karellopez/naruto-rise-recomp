@@ -75,4 +75,24 @@ namespace gpu
         float x_ = 1.0f;
         float y_ = 1.0f;
     };
+
+    // The factor over the title's 1280x720 that gives a picture of that stretch (gpu::PictureStretch)
+    // `height` lines: height over the title's 720 times the stretch. A factor within 1e-5 of a hundredth
+    // is that hundredth, so that a height made from such a factor (the resolution_scale of earlier
+    // builds, 1 to 4 to the hundredth) gives its scale back to the bit.
+    inline float FactorForHeight(uint32_t height, Stretch stretch)
+    {
+        double factor = double(height) / (double(kVideoHeight) * double(stretch.y));
+        double hundredths = std::round(factor * 100.0) / 100.0;
+        return float(std::fabs(factor - hundredths) < 1e-5 ? hundredths : factor);
+    }
+
+    // The scale a resolution (Settings::resolution, a height) draws a picture of that stretch at, before
+    // any lowering to the device's largest texture: Scale::Width(kVideoWidth) x Scale::Height(kVideoHeight)
+    // is the internal resolution (the port menu names the resolutions so).
+    inline Scale ScaleForHeight(uint32_t height, Stretch stretch)
+    {
+        float factor = FactorForHeight(height, stretch);
+        return Scale(factor * stretch.x, factor * stretch.y);
+    }
 }
