@@ -152,8 +152,16 @@ The same steps with the shell scripts, using the system's clang, CMake and Ninja
 .\build\runtime\roan-xenon.exe [game]
 ```
 
-`game` is the game folder, its `default.xex`, the disc image or a ZArchive. Without it, the `game/` folder of
-the repository is used.
+`game` is the game folder, its `default.xex`, the disc image or a ZArchive. Without it, the runtime takes, in
+this order: the game picked at an earlier start (`game.path` in `settings.toml`); the `game/` folder of the
+repository (run from an AppImage: a disc image or game folder beside the AppImage, when there is exactly one);
+else the **picker**, a window of its own that lists the copies of the game it finds in the usual places (the home
+folder and its `Games`, `Downloads`, `Desktop`, `Documents`, `ROMs` and `Emulation/roms/xbox360` folders, and the
+drives under `/run/media`, `/media` and `/mnt`; a copy is the game when its `default.xex` has the game's title ID)
+and keeps the one chosen in `game.path` for the next start. It works with a controller (A to choose, B to quit),
+the keyboard, the mouse or a touch screen, and needs no dialog program, so it also shows in Steam's Game Mode.
+When it finds nothing it says where to put the game. `ROAN_PICK=<n>[@<seconds>]` makes it choose the n-th entry
+by itself (default after 3 s; `0` quits), for scripted tests.
 
 **Data folder.** Built from source, the runtime writes beside the executable: `data/user/` (`settings.toml`, the
 saves and the profile, `shader-capture/`), `cache/` (the pipeline cache) and `diagnostics/`; the log goes to the
@@ -205,6 +213,7 @@ in the port menu. An environment variable overrides a setting for one run withou
 | `game.language` | `ROAN_LANGUAGE` | `english`, `french`, `spanish`, `italian`, `german` |
 | `game.intro_videos` | `ROAN_INTRO_VIDEOS` | `skip`, `show` (applies at the next start) |
 | `game.dlc_full_license` | `ROAN_DLC_FULL_LICENSE` | `false`, `true`: report every installed DLC pack as fully licensed (see [DLC packs](#dlc-packs)) |
+| `game.path` | | `""`, or the game picked at an earlier start (see [Running](#running); the command line comes first) |
 | `keyboard.*` | | one or two SDL key names per controller input |
 
 `video.aspect_ratio` and `video.resolution` replace the settings `video.ultrawide`, `video.fill_taller` and
@@ -369,7 +378,8 @@ Windows. Known gaps:
   stretched); and a save's thumbnail taken in a wide window is squeezed.
 - **Controller bindings** cannot be changed yet; only the keyboard's.
 - With vsync off, the process may not exit after the window is closed.
-- There is no first-run setup screen yet: the game files are passed on the command line or placed in `game/`.
+- The first-run picker finds the game in the usual places only (see [Running](#running)); a copy elsewhere is
+  passed on the command line once, or placed beside the AppImage.
 
 ## Contributing
 

@@ -133,6 +133,7 @@ namespace settings
             kLanguage = kKeyboardFirst + size_t(PadInput::Count),
             kDlcFullLicense,
             kIntroVideos,
+            kGamePath,
             kCount,
         };
 
@@ -258,6 +259,10 @@ namespace settings
                 .comment = "The logo videos at the start (Ubisoft, then the copyright notice with the Bink and Dolby\n"
                            "logos): skip goes straight to the title, show plays them. The title, its attract video\n"
                            "and the cutscenes always play. Applies at the next start. ROAN_INTRO_VIDEOS" },
+            { .table = "game", .key = "path", .kind = Kind::Text, .apply = Apply::Restart, .defaultText = "",
+                .comment = "The game's disc image (or folder) picked at a start without one on the command line, used\n"
+                           "again at the next such start. \"\": none picked; the game is looked for beside the executable\n"
+                           "(or the AppImage), else the picker asks. A path on the command line comes first." },
         };
         static_assert(std::size(kOptions) == kCount);
         static_assert(std::size(kLanguages) == std::size(kXdkLanguages));
@@ -1339,6 +1344,19 @@ namespace settings
     void SetIntroVideos(bool show)
     {
         Set(kIntroVideos, Value{ show ? 1 : 0 });
+    }
+
+    const std::string& GamePath()
+    {
+        return g_stored[kGamePath].text;
+    }
+
+    void RememberGamePath(const std::string& path)
+    {
+        Set(kGamePath, Value{ 0, path });
+        // A file of an earlier build is written with its migrated picture keys (MigrateWindowShape).
+        if (g_changed && !g_migration && !g_newer && !g_unreadable)
+            Save();
     }
 
     void SetVolume(uint32_t volume)

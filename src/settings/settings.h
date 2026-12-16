@@ -169,6 +169,10 @@ namespace settings
     // game.dlc_full_license: every installed DLC pack is reported as fully licensed, whatever license
     // its header records (kernel/content.cpp). Read when the game opens a pack.
     bool DlcFullLicense();
+    // game.path: the game the picker gave at an earlier start (main.cpp); empty when none. Main thread.
+    // Stored and written to the file at once (with a migrated file, when MigrateWindowShape writes it).
+    const std::string& GamePath();
+    void RememberGamePath(const std::string& path);
 
     // ---- The menu pages (phase 6). Main thread. ----
 

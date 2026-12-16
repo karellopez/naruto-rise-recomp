@@ -4,8 +4,10 @@
 
 // roan-xenon: runs the recompiled default.xex of Naruto: Rise of a Ninja.
 //
-// usage: roan-xenon [game]   (default: <repository>/game)
-// game: the game folder, its default.xex, the Xbox 360 disc image or a ZArchive (vfs::Mount).
+// usage: roan-xenon [game]
+// game: the game folder, its default.xex, the Xbox 360 disc image or a ZArchive (vfs::Mount). Without it:
+// the game picked at an earlier start (game.path), else <repository>/game (or, from an AppImage, a game
+// folder or disc image beside the AppImage), else the picker (ui/game_picker.h).
 // Where the runtime writes: host/paths.h, DataFolders.
 // ROAN_TRACE=1 logs every traced kernel call.
 // ROAN_REPLAY=<recording> ROAN_REPLAY_OUT=<folder> draws a recorded frame instead (gpu/replay.h).
@@ -24,6 +26,7 @@
 #include "kernel/kernel.h"
 #include "loader.h"
 #include "settings/settings.h"
+#include "ui/game_picker.h"
 #include "ui/ui.h"
 #include "vfs/vfs.h"
 
@@ -107,6 +110,108 @@ namespace
         LogToFile(file);
     }
 
+    // Whether text is valid UTF-8 (what a TOML file may hold).
+    bool IsUtf8(const std::string& text)
+    {
+        for (size_t i = 0; i < text.size();)
+        {
+            uint8_t c = uint8_t(text[i]);
+            size_t length = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
+            if (length == 0 || i + length > text.size())
+                return false;
+            for (size_t j = 1; j < length; j++)
+                if ((uint8_t(text[i + j]) & 0xC0) != 0x80)
+                    return false;
+            i += length;
+        }
+        return true;
+    }
+
+    std::unique_ptr<vfs::Source> MountGame(fs::path path)
+    {
+        std::error_code error;
+        if (fs::path canonical = fs::weakly_canonical(path, error); !error)
+            path = canonical;
+        return vfs::Mount(path);
+    }
+
+    // The game, in this order: the command line's; the one picked at an earlier start (game.path); a
+    // game folder or disc image beside the AppImage (one alone), or, as built, <repository>/game; else the
+    // picker, whose choice is kept in game.path. Null when there is none (logged).
+    std::unique_ptr<vfs::Source> ChooseGame(int argc, char** argv, const fs::path& exeDir, bool replay)
+    {
+        if (argc > 1)
+        {
+            std::unique_ptr<vfs::Source> game = MountGame(argv[1]);
+            if (game == nullptr)
+                Log("error: no game at %s (pass the game folder, its default.xex, the disc image or a ZArchive as the "
+                    "first argument)", argv[1]);
+            return game;
+        }
+        std::string note;
+        if (const std::string& remembered = settings::GamePath(); !remembered.empty() && !replay)
+        {
+            std::unique_ptr<vfs::Source> game = MountGame(remembered);
+            if (game != nullptr && ui::IsTheGame(*game))
+            {
+                Log("game: %s, picked at an earlier start (game.path)", remembered.c_str());
+                return game;
+            }
+            Log("game: the game picked at an earlier start is not there: %s", remembered.c_str());
+            note = "Not found (is its drive or SD card in?): " + remembered;
+        }
+        std::vector<fs::path> beside;
+        const host::DataFolders& folders = host::GetDataFolders();
+        if (!folders.appImage.empty())
+        {
+            beside = ui::FindGamesIn(folders.appImage.parent_path());
+            if (beside.size() == 1)
+            {
+                Log("game: %s, beside the AppImage", host::PathText(beside[0]).c_str());
+                return MountGame(beside[0]);
+            }
+        }
+        else
+        {
+            fs::path repository = exeDir / ".." / ".." / "game";
+            std::error_code error;
+            if (fs::exists(repository, error))
+            {
+                std::unique_ptr<vfs::Source> game = MountGame(repository);
+                if (game != nullptr)
+                    return game;
+            }
+            if (replay)
+            {
+                Log("error: no game at %s (pass the game folder, its default.xex, the disc image or a ZArchive as the "
+                    "first argument)", host::PathText(repository).c_str());
+                return nullptr;
+            }
+        }
+        std::vector<fs::path> candidates = beside;
+        for (const fs::path& found : ui::FindGames())
+            if (std::find(candidates.begin(), candidates.end(), found) == candidates.end())
+                candidates.push_back(found);
+        fs::path picked = ui::PickGame(candidates, note);
+        if (picked.empty())
+        {
+            Log("error: no game chosen (pass the game folder, its default.xex, the disc image or a ZArchive as the "
+                "first argument)");
+            return nullptr;
+        }
+        std::unique_ptr<vfs::Source> game = MountGame(picked);
+        if (game != nullptr)
+        {
+            // A TOML file holds UTF-8 only: a path of another encoding is used for this start and not kept.
+            std::string text = host::PathText(picked);
+            if (IsUtf8(text))
+                settings::RememberGamePath(text);
+            else
+                Log("game: the path is not UTF-8, so it is not kept for the next start");
+        }
+        return game;
+    }
+
     // Host thread of the guest main thread. The host main thread runs the window.
     void GuestMain()
     {
@@ -130,23 +235,22 @@ int main(int argc, char** argv)
     if (!folders.appImage.empty())
         Log("data: %s (%s); AppImage %s", host::PathText(folders.user.parent_path()).c_str(), folders.layout,
             host::PathText(folders.appImage).c_str());
-    fs::path gamePath = argc > 1 ? fs::path(argv[1]) : exeDir / ".." / ".." / "game";
-    std::error_code error;
-    if (fs::path canonical = fs::weakly_canonical(gamePath, error); !error)
-        gamePath = canonical;
+    const char* replay = getenv("ROAN_REPLAY");
+    // Before the game is looked for (game.path), the executable, the window, the renderer and the guest
+    // read any setting. A replay's images depend on the environment only, never on the user's settings file.
+    if (replay != nullptr)
+        settings::LoadDefaults();
+    else
+        settings::Load(folders.user / "settings.toml");
     // The game's files, for the whole run: guest threads read them until the process ends.
-    std::unique_ptr<vfs::Source> game = vfs::Mount(gamePath);
+    std::unique_ptr<vfs::Source> game = ChooseGame(argc, argv, exeDir, replay != nullptr);
     if (game == nullptr)
-    {
-        Log("error: no game at %s (pass the game folder, its default.xex, the disc image or a ZArchive as the "
-            "first argument)", host::PathText(gamePath).c_str());
         return 1;
-    }
 
     host::InstallCrashHandler(OnCrash);
 
     // A recorded frame drawn instead of the game (gpu/replay.h).
-    if (const char* replay = getenv("ROAN_REPLAY"))
+    if (replay != nullptr)
     {
         const char* output = getenv("ROAN_REPLAY_OUT");
         if (output == nullptr)
@@ -154,8 +258,6 @@ int main(int argc, char** argv)
             Log("error: ROAN_REPLAY needs ROAN_REPLAY_OUT, the folder its images go to");
             return 1;
         }
-        // The images depend on the environment only, never on the user's settings file.
-        settings::LoadDefaults();
         if (!host::CreateMainWindow("roan-xenon replay"))
             return 1;
         std::_Exit(gpu::RunReplay(replay, output));
@@ -168,8 +270,6 @@ int main(int argc, char** argv)
     }
 
     kernel::SetFileSystem(*game, folders.user);
-    // Before the executable, the window, the renderer and the guest read any setting.
-    settings::Load(folders.user / "settings.toml");
     if (!LoadExecutable(*game))
         return 1;
     // XAudioInitialize reads the XMA context base early in the title's startup.
