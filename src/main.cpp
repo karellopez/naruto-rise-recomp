@@ -6,6 +6,7 @@
 //
 // usage: roan-xenon [game]   (default: <repository>/game)
 // game: the game folder, its default.xex, the Xbox 360 disc image or a ZArchive (vfs::Mount).
+// Where the runtime writes: host/paths.h, DataFolders.
 // ROAN_TRACE=1 logs every traced kernel call.
 // ROAN_REPLAY=<recording> ROAN_REPLAY_OUT=<folder> draws a recorded frame instead (gpu/replay.h).
 
@@ -14,6 +15,7 @@
 #include "game/menu_entries.h"
 #include "gpu/replay.h"
 #include "host/debug.h"
+#include "host/files.h"
 #include "host/input.h"
 #include "host/paths.h"
 #include "host/quit.h"
@@ -25,9 +27,13 @@
 #include "ui/ui.h"
 #include "vfs/vfs.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <memory>
+#include <string>
+#include <vector>
 
 PPC_EXTERN_FUNC(_xstart);
 
@@ -65,6 +71,42 @@ namespace
         std::_Exit(1);
     }
 
+    // From an AppImage, the log of each start also goes to a file of the data folder's logs/ (the last
+    // kKeptLogs are kept), for the player to find after the game closed.
+    constexpr size_t kKeptLogs = 10;
+
+    void StartLogFile(const fs::path& folder)
+    {
+        std::error_code error;
+        fs::create_directories(folder, error);
+        std::vector<fs::path> old;
+        for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
+        {
+            std::string name = it->path().filename().string();
+            if (name.starts_with("roan-xenon-") && name.ends_with(".log"))
+                old.push_back(it->path());
+        }
+        std::sort(old.begin(), old.end());
+        for (size_t i = 0; i + kKeptLogs <= old.size(); i++)
+            fs::remove(old[i], error);
+        char name[64];
+        std::time_t now = std::time(nullptr);
+        std::tm local{};
+#ifdef _WIN32
+        localtime_s(&local, &now);
+#else
+        localtime_r(&now, &local);
+#endif
+        std::strftime(name, sizeof(name), "roan-xenon-%Y%m%d-%H%M%S.log", &local);
+        std::FILE* file = host::OpenFile(folder / name, "w");
+        if (file == nullptr)
+        {
+            Log("error: cannot write the log file %s", host::PathText(folder / name).c_str());
+            return;
+        }
+        LogToFile(file);
+    }
+
     // Host thread of the guest main thread. The host main thread runs the window.
     void GuestMain()
     {
@@ -82,6 +124,12 @@ int main(int argc, char** argv)
     g_trace = getenv("ROAN_TRACE") != nullptr;
 
     fs::path exeDir = host::ExecutableDirectory();
+    const host::DataFolders& folders = host::GetDataFolders();
+    if (!folders.logs.empty())
+        StartLogFile(folders.logs);
+    if (!folders.appImage.empty())
+        Log("data: %s (%s); AppImage %s", host::PathText(folders.user.parent_path()).c_str(), folders.layout,
+            host::PathText(folders.appImage).c_str());
     fs::path gamePath = argc > 1 ? fs::path(argv[1]) : exeDir / ".." / ".." / "game";
     std::error_code error;
     if (fs::path canonical = fs::weakly_canonical(gamePath, error); !error)
@@ -119,10 +167,9 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    fs::path userDir = exeDir / "data" / "user";
-    kernel::SetFileSystem(*game, userDir);
+    kernel::SetFileSystem(*game, folders.user);
     // Before the executable, the window, the renderer and the guest read any setting.
-    settings::Load(userDir / "settings.toml");
+    settings::Load(folders.user / "settings.toml");
     if (!LoadExecutable(*game))
         return 1;
     // XAudioInitialize reads the XMA context base early in the title's startup.

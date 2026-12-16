@@ -146,8 +146,8 @@ namespace gpu
             return 1;
         }
         settings.recordFrames = false;
-        if (std::filesystem::path executable = host::ExecutableDirectory(); !executable.empty())
-            settings.SetCacheDirectory(executable / "cache");
+        if (const host::DataFolders& folders = host::GetDataFolders(); !folders.cache.parent_path().empty())
+            settings.SetCacheDirectory(folders.cache);
         std::unique_ptr<Renderer> renderer =
             Renderer::Create(host::MainWindowHandle(), settings, [](uint32_t) {}, [] {});
         if (!renderer)

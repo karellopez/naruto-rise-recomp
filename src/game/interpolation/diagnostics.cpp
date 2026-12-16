@@ -18,10 +18,9 @@ namespace game::interpolation
 {
     std::FILE* OpenDiagnosticsFile(const char* name)
     {
-        std::filesystem::path executable = host::ExecutableDirectory();
-        if (executable.empty())
+        const std::filesystem::path& folder = host::GetDataFolders().diagnostics;
+        if (folder.parent_path().empty())
             return nullptr;
-        std::filesystem::path folder = executable / "diagnostics";
         std::error_code error;
         std::filesystem::create_directories(folder, error);
         std::filesystem::path path = folder / name;

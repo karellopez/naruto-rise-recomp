@@ -153,7 +153,20 @@ The same steps with the shell scripts, using the system's clang, CMake and Ninja
 ```
 
 `game` is the game folder, its `default.xex`, the disc image or a ZArchive. Without it, the `game/` folder of
-the repository is used. The settings and saves go to `data/user/` beside the executable.
+the repository is used.
+
+**Data folder.** Built from source, the runtime writes beside the executable: `data/user/` (`settings.toml`, the
+saves and the profile, `shader-capture/`), `cache/` (the pipeline cache) and `diagnostics/`; the log goes to the
+terminal. Run from an AppImage, whose folder is read-only, it writes to one data folder holding `user/`, `cache/`,
+`diagnostics/` and `logs/` (the log of each start, besides the terminal; the last 10 are kept):
+
+- `data/` beside the AppImage file, when that folder exists (portable: make it to keep everything beside the
+  AppImage; a `data/` folder of the legacy build, which holds its `narutorise.toml`, is not taken);
+- otherwise `$XDG_DATA_HOME/narutorise-new-engine`, by default `~/.local/share/narutorise-new-engine`. The legacy
+  build's `~/.local/share/narutorise` is never used: the two keep separate saves.
+
+The runtime counts as run from an AppImage when the AppImage's runtime set `APPIMAGE` and `APPDIR` and the
+executable lies inside `APPDIR`.
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |
@@ -168,7 +181,8 @@ the repository is used. The settings and saves go to `data/user/` beside the exe
 
 ## Settings
 
-The port's settings live in `data/user/settings.toml`, written with comments on its first run. Most are also
+The port's settings live in `data/user/settings.toml` (from an AppImage, `user/settings.toml` of its
+[data folder](#running)), written with comments on its first run. Most are also
 in the port menu. An environment variable overrides a setting for one run without writing it to the file.
 
 | Setting | Variable | Values (default first) |
@@ -290,7 +304,8 @@ translate the packs' files yet).
 Then run `./scripts/recompile.sh` and `./scripts/build.sh`; do the same after adding or removing any of these
 files. Without them the build is the disc's game alone.
 
-**Install.** The packs go extracted into the user folder, beside the executable:
+**Install.** The packs go extracted into the user folder, beside the executable (from an AppImage, `user/` of its
+[data folder](#running)):
 
 ```text
 data/user/content/0000000000000000/00000002/<file name>/         the pack's files

@@ -145,9 +145,8 @@ namespace gpu
         const Stretch stretch = PictureStretch();
         settings.stretchX = stretch.x;
         settings.stretchY = stretch.y;
-        std::filesystem::path executable = host::ExecutableDirectory();
-        if (!executable.empty())
-            settings.SetCacheDirectory(executable / "cache");
+        if (const host::DataFolders& folders = host::GetDataFolders(); !folders.cache.parent_path().empty())
+            settings.SetCacheDirectory(folders.cache);
         // A quad of BeginVertices still waiting for its vertices goes before anything else posted.
         g_renderer = Renderer::Create(window, settings,
             [](uint32_t fence) { guest::GetDevice().Publish(fence); }, [] { guest::FlushInlineDraw(); });
