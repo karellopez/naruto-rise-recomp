@@ -146,6 +146,12 @@ The same steps with the shell scripts, using the system's clang, CMake and Ninja
 ./scripts/build.sh        # builds build/runtime/roan-xenon
 ```
 
+The executable asks for the C and C++ libraries of the system it is built on. Configured with
+`-DROAN_PORTABLE_GLIBC=ON`, it also runs on older systems, down to glibc 2.34 (Ubuntu 22.04, Debian 12, Fedora
+35, RHEL 9): libstdc++ is linked in, a library nothing calls is left out, and `src/host/posix/glibc_compat.cpp`
+stands in for the C library functions the build's headers ask for in a version newer than 2.34 (the same
+results; it calls their older versions).
+
 ## Running
 
 ```powershell

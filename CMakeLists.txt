@@ -344,6 +344,19 @@ else()
     target_link_options(roan-xenon PRIVATE "LINKER:--export-dynamic-symbol=__imp__sub_*"
         "LINKER:--export-dynamic-symbol=sub_*")
 endif()
+# ROAN_PORTABLE_GLIBC (Linux; off by default, the AppImage's build turns it on: packaging/appimage): an
+# executable that also runs on systems older than the build's, down to glibc 2.34 (Ubuntu 22.04, Debian 12,
+# Fedora 35, RHEL 9). libstdc++ is linked in (the build's is newer than those systems'), a library nothing
+# calls (libatomic) is left out, and src/host/posix/glibc_compat.cpp stands in for the C library functions
+# the build's headers ask for in a version newer than 2.34. The program is otherwise the same.
+option(ROAN_PORTABLE_GLIBC "Linux: link for systems with an older C library (glibc 2.34 or later)" OFF)
+if(ROAN_PORTABLE_GLIBC AND NOT WIN32)
+    target_compile_definitions(roan-xenon PRIVATE ROAN_PORTABLE_GLIBC)
+    target_link_options(roan-xenon PRIVATE -static-libstdc++ "LINKER:--as-needed")
+    # Its definitions of library functions stay as written.
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/src/host/posix/glibc_compat.cpp" PROPERTIES COMPILE_OPTIONS
+        -fno-builtin)
+endif()
 set_target_properties(roan-xenon PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 # The UI's own files (fonts, documents, style sheets) beside the executable, in data/ui. A target of
 # its own that runs at every build: a change to them alone does not relink the executable.
