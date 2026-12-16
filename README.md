@@ -364,13 +364,16 @@ installed pack as fully licensed. It is off by default. The log shows each pack 
 (`content: pack "..." opened as ... (license ..., ...)`).
 
 **Shaders made at run time.** Some shaders of the DLC characters and stages are in no shader database, neither
-the disc's nor the packs' (most likely they are stored precompiled inside the packs' compressed data). Their
-draws are skipped, with `gpu: shader <hash> is not in the shader cache; its draws are skipped` in the log. This
-runtime cannot capture them yet. A legacy build with the shader dump (`NARUTORISE_SHADER_DUMP_ALL=1`, or its dump
-of unidentified shaders to `logs/shader-dumps`) saves them as whole shader-database containers: joined into one
-more `game/xeshader_<name>.sdb`, they go into the shader cache like the packs' own. With the packs above, 45 such
+the disc's nor the packs' (the game makes some of its shaders while it runs, and some may be stored precompiled
+inside the packs' compressed data). Their draws are skipped, with `gpu: shader <hash> is not in the shader cache;
+its draws are skipped` in the log. This runtime saves each such shader the first time the game creates it
+(`ROAN_SHADER_CAPTURE`, see [Settings](#settings)): copied to `game/shader-capture/`, it goes into the next build's
+shader cache. A legacy build with the shader dump (`NARUTORISE_SHADER_DUMP_ALL=1`, or its dump of unidentified
+shaders to `logs/shader-dumps`) saves them too, as whole shader-database containers: joined into one more
+`game/xeshader_<name>.sdb`, they go into the shader cache like the packs' own. With the packs above, 45 such
 shaders turned up in testing: 42 in the DLC stages and the DLC characters' moves and ultimates, and 3 in the
-crater at the end of Choji's Human Boulder.
+crater at the end of Choji's Human Boulder. Playing every fighter on every VS stage met 31 more: Sarutobi's Mud
+River on every stage, most fighters' moves on Leaf Village Night, and two on Land of Waves.
 
 **Not supported.** The main menu's Exclusive Content entry starts `LinkApp.xex`, a separate program on the disc
 that no port translates (issue #110); this runtime shows QUIT GAME there instead.
