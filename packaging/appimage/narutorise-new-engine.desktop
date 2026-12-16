@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Naruto: Rise of a Ninja (new engine)
+Comment=Native recompilation of Naruto: Rise of a Ninja; needs your own copy of the game
+Exec=roan-xenon
+Icon=narutorise-new-engine
+Terminal=false
+Categories=Game;
+StartupWMClass=roan-xenon

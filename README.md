@@ -152,6 +152,28 @@ The executable asks for the C and C++ libraries of the system it is built on. Co
 stands in for the C library functions the build's headers ask for in a version newer than 2.34 (the same
 results; it calls their older versions).
 
+### AppImage (Linux)
+
+`packaging/appimage/make-appimage.sh` builds a Linux AppImage: the runtime (built in `build/appimage` with
+`ROAN_PORTABLE_GLIBC=ON`, after `recompile.sh`), its interface files, an icon, a desktop entry and the licenses.
+Nothing of the game goes in it: the player gives their own copy at the first start (the picker above), and the
+data goes to the AppImage's [data folder](#running).
+
+```sh
+# game/ as above (the DLC packs' files too, if you have them)
+packaging/appimage/make-appimage.sh --build-only                  # with clang, CMake and Ninja
+packaging/appimage/make-appimage.sh --package-only --runtime runtime-x86_64 --version <name> <output folder>
+```
+
+`--shader-capture <folder>` first copies the shaders the runtime saved because its cache lacked them
+(`shader-capture/` of a data folder) into `game/shader-capture/`, so the build translates them. The image is
+made with `mksquashfs` and the AppImage type-2 runtime (`--runtime`, the `runtime-x86_64` of
+[type2-runtime](https://github.com/AppImage/type2-runtime), or `--runtime-from` an existing type-2 AppImage), or
+with `--appimagetool`. The script checks the executable (no glibc version newer than 2.34, no library beyond
+libc, libm and libgcc_s) and that the image holds no game or player file, and writes the AppImage's `.sha256`
+and `CONTENTS.txt` (every path in it) beside it. `packaging/appimage/README.txt` is the players' guide inside the
+image.
+
 ## Running
 
 ```powershell

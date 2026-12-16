@@ -1,0 +1,10 @@
+#!/bin/sh
+# Copyright (C) 2026 karellopez
+# SPDX-License-Identifier: GPL-3.0-only
+# Part of naruto-rise-recomp (https://github.com/jorjbarbosa/naruto-rise-recomp); see LICENSE.
+
+# The AppImage's entry point: starts roan-xenon from the image with the arguments given (the game's path,
+# if any). The runtime finds its data folder and the game itself (README.txt; src/host/paths.h).
+set -eu
+here=${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)}
+exec "$here/usr/lib/narutorise-new-engine/roan-xenon" "$@"
